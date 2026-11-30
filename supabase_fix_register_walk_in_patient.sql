@@ -1,12 +1,4 @@
--- ════════════════════════════════════════════════════════════════════════════
--- FIX: register_walk_in_patient (12-Param Canonical RPC)
--- Fixes:
---   1. duplicate key value violates unique constraint "idx_no_double_booking"
---      (auto-bumps v_booking_time in a safe retry loop on unique_violation)
---   2. Reads branch-scoped allow_quota_override::<location_id> with global fallback
---   3. Uses direct doctors.location_id (no doctor_branch_assignments dependency)
---   4. Drops conflicting overloads so PostgREST resolves the 12-param call cleanly
--- ════════════════════════════════════════════════════════════════════════════
+
 
 DO $$
 DECLARE
