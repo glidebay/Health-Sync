@@ -2284,11 +2284,11 @@ export function AnalyticsView({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="min-w-0">
             <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-              Practice Insights • {periodSubtitle}
+              Clinic Analytics • {periodSubtitle}
             </span>
             <div className="mt-1.5 flex items-center gap-2.5 flex-wrap">
               <h2 className="text-base sm:text-lg font-semibold text-[#16191E]">
-                Clinic Analytics &amp; Operations
+                Clinic Performance &amp; Operations
               </h2>
               {branchName && (
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-[#2563EB] border border-blue-200/70">
@@ -2307,7 +2307,7 @@ export function AnalyticsView({
               ) : null}
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Footfall channels, case mix &amp; pharmacy valuation, queue reliability, and physician performance.
+              Understand clinic activity, patient flow &amp; operational efficiency.
             </p>
           </div>
 
@@ -2333,7 +2333,7 @@ export function AnalyticsView({
         <div className="pt-5 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1 bg-slate-50 border border-[#ECEEF2] rounded-full p-1">
             {[
-              { id: 'footfall' as const, label: 'Patient Footfall' },
+              { id: 'footfall' as const, label: 'Patient Visits' },
               { id: 'clinical' as const, label: 'Case Mix & Pharmacy' },
               { id: 'queue' as const, label: 'Queue & Bookings' },
               { id: 'doctors' as const, label: 'Doctors' },
@@ -2510,7 +2510,7 @@ export function AnalyticsView({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 pr-3">
                   <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                    WhatsApp Share
+                    WhatsApp Booking
                   </span>
                   <span className="text-xl sm:text-2xl font-semibold text-emerald-700 tabular-nums block">
                     {kpiMetrics.whatsappSharePct}%
@@ -2626,7 +2626,7 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Channel Mix
+                    Booking Sources
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
                     How Patients Booked (Walk-in vs. WhatsApp)
@@ -2701,7 +2701,7 @@ export function AnalyticsView({
                   </span>
                   <div className="mt-1 flex items-center gap-2 flex-wrap">
                     <h3 className="text-base font-semibold text-[#16191E]">
-                      Patients Each Month &amp; Intake Growth
+                      Monthly Patient Intake Growth
                     </h3>
                     {kpiMetrics.latestMomGrowth !== null && (
                       <span
@@ -2722,7 +2722,7 @@ export function AnalyticsView({
                     )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Monthly patient footfall trajectory across the last 6 months.
+                    Monthly patient visit trends over the past 6 months.
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
@@ -2749,13 +2749,13 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Monthly Breakdown
+                    Monthly Patient Summary
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                    Monthly Intake Breakdown
+                    Monthly Patient Trends
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Channel counts &amp; month-over-month growth.
+                    Walk-in and WhatsApp patient visits with monthly growth trends.
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-600 flex-shrink-0">
@@ -2763,44 +2763,53 @@ export function AnalyticsView({
                 </div>
               </div>
 
-              <ul className="divide-y divide-slate-200/80 border-y border-slate-200/80 flex-1">
-                {monthlyBuckets.map((m, idx) => (
-                  <li
-                    key={m.monthKey}
-                    className="py-3.5 grid grid-cols-[1.75rem_1fr_auto] gap-3 items-center text-xs"
-                  >
-                    <span className="text-[11px] font-medium text-slate-400 tabular-nums">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <div className="min-w-0">
-                      <span className="font-medium text-[#16191E] block">{m.fullLabel}</span>
-                      <span className="text-[11px] text-slate-500">
-                        <span className="text-[#2563EB] font-medium">{m.walkin}</span> walk-in •{' '}
-                        <span className="text-emerald-600 font-medium">{m.whatsapp}</span> WhatsApp
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[#16191E] tabular-nums">
-                        {m.total}
-                      </span>
-                      {m.momGrowthPct === null ? (
-                        <span className="text-[11px] text-slate-400 w-12 text-right">—</span>
-                      ) : (
-                        <span
-                          className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums ${
-                            m.momGrowthPct >= 0
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-rose-50 text-rose-700'
-                          }`}
-                        >
-                          {m.momGrowthPct >= 0 ? '+' : ''}
-                          {m.momGrowthPct}%
-                        </span>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <div className="overflow-x-auto border-y border-slate-200/80 flex-1">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                      <th className="py-2.5 pr-2 w-8">#</th>
+                      <th className="py-2.5 px-2">Month</th>
+                      <th className="py-2.5 px-2 text-right">Total</th>
+                      <th className="py-2.5 pl-2 text-right">Growth</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {monthlyBuckets.map((m, idx) => (
+                      <tr key={m.monthKey} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 pr-2 text-[11px] font-medium text-slate-400 tabular-nums align-middle">
+                          {String(idx + 1).padStart(2, '0')}
+                        </td>
+                        <td className="py-3 px-2 min-w-0">
+                          <span className="font-medium text-[#16191E] block">{m.fullLabel}</span>
+                          <span className="text-[11px] text-slate-500">
+                            <span className="text-[#2563EB] font-medium">{m.walkin}</span> walk-in •{' '}
+                            <span className="text-emerald-600 font-medium">{m.whatsapp}</span> WhatsApp
+                          </span>
+                        </td>
+                        <td className="py-3 px-2 text-right font-semibold text-[#16191E] tabular-nums whitespace-nowrap">
+                          {m.total}
+                        </td>
+                        <td className="py-3 pl-2 text-right whitespace-nowrap">
+                          {m.momGrowthPct === null ? (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums ${
+                                m.momGrowthPct >= 0
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {m.momGrowthPct >= 0 ? '+' : ''}
+                              {m.momGrowthPct}%
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </>
@@ -2834,7 +2843,7 @@ export function AnalyticsView({
                 <p className="text-xs text-slate-500 mt-1.5">
                   {clinicalAndPharmacy.totalRevenue !== null
                     ? `${periodSubtitle} dispensed value`
-                    : 'No priced dispensing logs found'}
+                    : 'No Pharmacy Records Available'}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-full border border-emerald-100 bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
@@ -2861,8 +2870,8 @@ export function AnalyticsView({
                 </div>
                 <p className="text-xs text-slate-500 mt-1.5">
                   {clinicalAndPharmacy.totalStockValue !== null
-                    ? 'At purchase / unit valuation today'
-                    : 'No stock valuation prices recorded'}
+                    ? 'Stock Value at Current Purchase Cost'
+                    : 'No Stock Valuation Data Available'}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 text-[#2563EB] flex items-center justify-center flex-shrink-0">
@@ -2876,7 +2885,7 @@ export function AnalyticsView({
             >
               <div className="min-w-0 pr-3">
                 <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  Stock Turnover
+                  Stock Movement
                 </span>
                 <div className="flex items-baseline gap-2">
                   {clinicalAndPharmacy.stockTurnover !== null ? (
@@ -2892,8 +2901,8 @@ export function AnalyticsView({
                 </div>
                 <p className="text-xs text-slate-500 mt-1.5">
                   {clinicalAndPharmacy.stockTurnover !== null
-                    ? 'At current dispensing rate'
-                    : 'Requires dispensing & stock cost data'}
+                    ? 'Based on Current Medicine Sales'
+                    : 'Requires medicine sales and stock cost data'}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-full border border-amber-100 bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
@@ -2907,13 +2916,13 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Case Mix
+                    Patient Case Overview
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                    Common Illnesses (Diagnosis Case Mix)
+                    Common Illnesses (Diagnosis Overview)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Clinical presentation breakdown ({periodSubtitle}).
+                    Clinical Case Overview ({periodSubtitle}).
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
@@ -2957,13 +2966,13 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Dispensation Leaders
+                    Leading Medicines
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
                     Most Sold Medicines (Units)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Fast-moving formulations dispensed ({periodSubtitle}).
+                    Fast-Moving Medicines ({periodSubtitle}).
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
@@ -2991,10 +3000,10 @@ export function AnalyticsView({
             <div className="flex items-end justify-between gap-3 flex-wrap">
               <div>
                 <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                  Valuation Summary • {periodSubtitle}
+                  Stock Value Summary • {periodSubtitle}
                 </span>
                 <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                  Pharmacy Sales &amp; Stock Valuation
+                  Pharmacy Sales &amp; Stock Value
                 </h3>
               </div>
               <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-600">
@@ -3053,7 +3062,7 @@ export function AnalyticsView({
             >
               <div className="min-w-0 pr-3">
                 <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  No-Show Rate
+                  Missed Appointments
                 </span>
                 <span className="text-xl sm:text-2xl font-semibold text-[#16191E] tabular-nums block">
                   {queueMetrics.noShowRate.toFixed(1)}%
@@ -3073,7 +3082,7 @@ export function AnalyticsView({
             >
               <div className="min-w-0 pr-3">
                 <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  Cancellation Rate
+                  Cancelled Appointments
                 </span>
                 <span className="text-xl sm:text-2xl font-semibold text-rose-600 tabular-nums block">
                   {queueMetrics.cancelRate.toFixed(1)}%
@@ -3093,7 +3102,7 @@ export function AnalyticsView({
             >
               <div className="min-w-0 pr-3">
                 <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  Late Arrivals
+                  Late Patients
                 </span>
                 <span className="text-xl sm:text-2xl font-semibold text-[#16191E] tabular-nums block">
                   {queueMetrics.lateRate.toFixed(1)}%
@@ -3185,13 +3194,13 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Cancellation Insights
+                    Cancellations
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                    Why Bookings Were Cancelled
+                    Cancellation Reasons
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Logged cancellation reasons ({periodSubtitle}).
+                    Reasons logged for cancelled bookings ({periodSubtitle}).
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-rose-100 bg-rose-50 flex items-center justify-center text-rose-600 flex-shrink-0">
@@ -3261,13 +3270,13 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Link Funnel
+                    WhatsApp Bookings
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                    WhatsApp Links That Became Bookings
+                    WhatsApp Booking Conversion
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Booking link conversion ({periodSubtitle}).
+                    Links sent vs. completed bookings ({periodSubtitle}).
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-emerald-100 bg-emerald-50 flex items-center justify-center text-emerald-600 flex-shrink-0">
@@ -3314,13 +3323,13 @@ export function AnalyticsView({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                  Quota Utilization • {periodSubtitle}
+                  Doctor Capacity • {periodSubtitle}
                 </span>
                 <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                  How Full Each Doctor&apos;s Day Is (%, All Branches)
+                  Doctor Daily Quota Usage
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Daily appointment bookings vs. configured physician daily quota.
+                  Daily bookings compared to each doctor&apos;s daily limit.
                 </p>
               </div>
               <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
@@ -3337,33 +3346,42 @@ export function AnalyticsView({
                 <div className="relative w-full h-[230px]">
                   <ChartCanvas type="bar" data={doctorQuotaChartData} options={branchChartOptions} showValues={true} />
                 </div>
-                <ul className="divide-y divide-slate-200/80 border-y border-slate-200/80">
-                  {pagedDoctorQuota.rows.map((q, idx) => (
-                    <li
-                      key={q.id}
-                      className="py-4 grid grid-cols-1 sm:grid-cols-[2rem_1.3fr_1fr_auto] gap-3 sm:gap-5 items-center text-xs"
-                    >
-                      <span className="text-xs font-medium text-slate-400 tabular-nums">
-                        {String(pagedDoctorQuota.startIndex + idx).padStart(2, '0')}
-                      </span>
-                      <span className="text-sm font-medium text-[#16191E] truncate">{q.name}</span>
-                      <div className="flex flex-wrap items-center gap-3 text-slate-500">
-                        <span>
-                          Daily Quota: <strong className="font-medium text-slate-800 tabular-nums">{q.dailyQuota}</strong>
-                        </span>
-                        <span className="text-slate-300">•</span>
-                        <span>
-                          Avg / Day: <strong className="font-medium text-slate-800 tabular-nums">{q.perDay.toFixed(1)}</strong>
-                        </span>
-                      </div>
-                      <div className="flex items-center sm:justify-end">
-                        <span className="rounded-full border border-blue-200/70 bg-blue-50 px-3 py-0.5 text-[11px] font-medium text-[#2563EB] tabular-nums">
-                          {q.usedPct.toFixed(1)}% Used
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <div className="overflow-x-auto border-y border-slate-200/80">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="py-2.5 pr-2 w-8">#</th>
+                        <th className="py-2.5 px-2">Doctor</th>
+                        <th className="py-2.5 px-2 text-right">Daily Quota</th>
+                        <th className="py-2.5 px-2 text-right">Avg / Day</th>
+                        <th className="py-2.5 pl-2 text-right">Quota Used</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {pagedDoctorQuota.rows.map((q, idx) => (
+                        <tr key={q.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3.5 pr-2 text-xs font-medium text-slate-400 tabular-nums">
+                            {String(pagedDoctorQuota.startIndex + idx).padStart(2, '0')}
+                          </td>
+                          <td className="py-3.5 px-2 text-sm font-medium text-[#16191E] whitespace-nowrap">
+                            {q.name}
+                          </td>
+                          <td className="py-3.5 px-2 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                            {q.dailyQuota}
+                          </td>
+                          <td className="py-3.5 px-2 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                            {q.perDay.toFixed(1)}
+                          </td>
+                          <td className="py-3.5 pl-2 text-right whitespace-nowrap">
+                            <span className="inline-block rounded-full border border-blue-200/70 bg-blue-50 px-3 py-0.5 text-[11px] font-medium text-[#2563EB] tabular-nums">
+                              {q.usedPct.toFixed(1)}% Used
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
                 <DoctorTablePagination
                   currentPage={pagedDoctorQuota.currentPage}
