@@ -36,6 +36,7 @@ export interface ResolvedClinic {
   id: string;
   name: string;
   slug: string;
+  logo_url?: string | null;
 }
 
 export interface ResolvedBranch {
@@ -48,6 +49,7 @@ export interface ResolvedBranch {
   address?: string;
   landmark?: string;
   phone?: string;
+  logo_url?: string | null;
   map_link?: string | null;
 }
 
@@ -202,8 +204,33 @@ export function PatientSlotBookingPortal({
         return;
       }
 
-      setClinic(data.clinic);
-      setBranch(data.branch);
+      let resolvedClinic: ResolvedClinic = data.clinic;
+      let resolvedBranch: ResolvedBranch = data.branch;
+
+      // Ensure logo_url is hydrated from clinic_locations / clinics even if RPC omits it
+      if (!resolvedBranch?.logo_url && resolvedBranch?.id) {
+        const { data: locRow } = await supabase
+          .from('clinic_locations')
+          .select('logo_url')
+          .eq('id', resolvedBranch.id)
+          .maybeSingle();
+        if (locRow?.logo_url) {
+          resolvedBranch = { ...resolvedBranch, logo_url: locRow.logo_url };
+        }
+      }
+      if (!resolvedClinic?.logo_url && resolvedClinic?.id) {
+        const { data: clinicRow } = await supabase
+          .from('clinics')
+          .select('logo_url')
+          .eq('id', resolvedClinic.id)
+          .maybeSingle();
+        if (clinicRow?.logo_url) {
+          resolvedClinic = { ...resolvedClinic, logo_url: clinicRow.logo_url };
+        }
+      }
+
+      setClinic(resolvedClinic);
+      setBranch(resolvedBranch);
       const branchDocs = Array.isArray(data.doctors) ? data.doctors : [];
       setDoctors(branchDocs);
       if (branchDocs.length > 0) {
@@ -563,45 +590,58 @@ export function PatientSlotBookingPortal({
   }
 
   // Active Booking Form View
+  const portalLogoUrl = branch?.logo_url || clinic?.logo_url || '';
+
   return (
     <div className="min-h-screen bg-[#F8F9FB] text-slate-800 py-6 sm:py-10 px-4 sm:px-6 flex flex-col justify-between">
-      <div className="max-w-2xl mx-auto w-full">
-        {/* Dynamic Branch Isolated Header Banner */}
-        <div className="bg-white rounded-2xl border border-[#ECEEF2] p-5 sm:p-6 shadow-2xs mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-            <div className="flex items-center space-x-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-[#2563EB] flex items-center justify-center text-white shadow-md shadow-blue-500/20 flex-shrink-0">
-                <HeartPulse className="w-6 h-6 stroke-[2.2]" />
-              </div>
+      <div className="max-w-3xl mx-auto w-full space-y-5">
+        {/* Editorial Branch Isolated Header Card */}
+        <div className="bg-white rounded-2xl border border-[#ECEEF2] p-6 sm:p-7 shadow-2xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
+            <div className="flex items-center gap-3.5 min-w-0">
+              {portalLogoUrl ? (
+                <div className="w-12 h-12 rounded-2xl border border-[#ECEEF2] bg-white overflow-hidden flex items-center justify-center p-1 flex-shrink-0 shadow-2xs">
+                  <img
+                    src={portalLogoUrl}
+                    alt={branch.branch_name || clinic.name}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="w-12 h-12 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
+                  <HeartPulse className="w-5 h-5 stroke-[2]" />
+                </div>
+              )}
+
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
-                    {clinic.name}
-                  </h1>
-                  <span className="text-[10px] font-bold uppercase tracking-wider bg-blue-100 text-[#2563EB] px-2 py-0.5 rounded-full">
-                    {branch.branch_code || 'Direct Portal'}
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                    Online Booking • {branch.branch_code || 'Direct Portal'}
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 font-medium truncate mt-0.5">
+                <h1 className="text-base sm:text-lg font-semibold text-[#16191E] truncate mt-0.5">
+                  {clinic.name}
+                </h1>
+                <p className="text-xs text-slate-500 truncate mt-0.5">
                   {branch.branch_name}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow-2xs">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <div className="flex items-center gap-2 self-start sm:self-auto flex-shrink-0">
+              <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-3 py-1 rounded-full inline-flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 Branch Isolated
               </span>
             </div>
           </div>
 
           {/* Branch Physical Details Bar */}
-          <div className="pt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-600">
-            <div className="flex items-start gap-1.5 min-w-0">
+          <div className="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-500">
+            <div className="flex items-start gap-2 min-w-0">
               <MapPin className="w-4 h-4 text-[#2563EB] flex-shrink-0 mt-0.5" />
               <div className="min-w-0 truncate">
-                <span className="font-semibold text-slate-800">{branch.branch_name}</span>
+                <span className="font-medium text-slate-800">{branch.branch_name}</span>
                 {branch.address && <span className="text-slate-400 ml-1.5 truncate">({branch.address})</span>}
                 {branch.landmark && (
                   <span className="text-slate-400 block text-[11px] italic">Near {branch.landmark}</span>
@@ -610,72 +650,82 @@ export function PatientSlotBookingPortal({
             </div>
 
             {branch.phone && (
-              <div className="flex items-center gap-1.5 text-slate-700 font-semibold flex-shrink-0">
-                <Phone className="w-3.5 h-3.5 text-emerald-600" />
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-slate-50/70 text-slate-700 font-medium flex-shrink-0">
+                <Phone className="w-3 h-3 text-emerald-600" />
                 <span>{branch.phone}</span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Booking Form Card */}
-        <form onSubmit={handleSubmitBooking} className="bg-white rounded-2xl border border-[#ECEEF2] p-5 sm:p-7 shadow-xs space-y-6">
+        {/* Booking Form Sections */}
+        <form onSubmit={handleSubmitBooking} className="space-y-5">
           {submitError && (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
-              className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center gap-2"
+              className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-center gap-2.5"
             >
               <AlertTriangle className="w-4 h-4 flex-shrink-0" />
               <span>{submitError}</span>
             </motion.div>
           )}
 
-          {/* 1. Select Consulting Doctor (Filtered strictly to this branch) */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-              <Stethoscope className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>Select Attending Physician ({doctors.length} at this branch)</span>
-            </label>
+          {/* 01. Select Consulting Doctor */}
+          <div className="bg-white rounded-2xl border border-[#ECEEF2] p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
+                  01 • Attending Physician
+                </span>
+                <h2 className="text-sm sm:text-base font-semibold text-[#16191E] mt-0.5">
+                  Select Doctor ({doctors.length} at this branch)
+                </h2>
+              </div>
+            </div>
 
             {doctors.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-400">
+              <div className="p-5 rounded-xl bg-slate-50 border border-slate-200/80 text-center text-xs text-slate-400">
                 No doctors currently allocated to this branch.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {doctors.map((doc) => {
                   const isSelected = selectedDoctorId === doc.id;
                   return (
                     <div
                       key={doc.id}
                       onClick={() => setSelectedDoctorId(doc.id)}
-                      className={`p-3.5 rounded-2xl border transition cursor-pointer flex items-start gap-3 select-none ${
+                      className={`p-4 rounded-2xl border transition cursor-pointer flex items-start gap-3 select-none ${
                         isSelected
-                          ? 'bg-blue-50/80 border-[#2563EB] ring-2 ring-blue-500/20 shadow-2xs'
-                          : 'bg-white border-slate-200 hover:border-blue-300 hover:bg-slate-50/60'
+                          ? 'bg-blue-50/70 border-[#2563EB] ring-1 ring-blue-500/20'
+                          : 'bg-white border-[#ECEEF2] hover:border-slate-300 hover:bg-slate-50/60'
                       }`}
                     >
                       <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs flex-shrink-0 ${
-                          isSelected ? 'bg-[#2563EB] text-white shadow-xs' : 'bg-slate-100 text-slate-600'
+                        className={`w-10 h-10 rounded-full flex items-center justify-center font-medium text-xs flex-shrink-0 ${
+                          isSelected
+                            ? 'bg-[#2563EB] text-white'
+                            : 'bg-blue-50 text-[#2563EB] border border-blue-100'
                         }`}
                       >
                         {doc.full_name.replace(/^dr\.?\s+/i, '').charAt(0) || 'D'}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <h4 className="text-xs font-bold text-slate-900 truncate">{doc.full_name}</h4>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <h4 className="text-xs sm:text-sm font-semibold text-[#16191E] truncate">
+                            {doc.full_name}
+                          </h4>
                           {doc.is_admin_doctor && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.2 bg-amber-50 text-amber-800 border border-amber-200 rounded">
+                            <span className="text-[10px] font-medium px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200/70 rounded-full">
                               Lead
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-[#2563EB] font-semibold truncate mt-0.5">
+                        <p className="text-xs text-[#2563EB] font-medium truncate mt-0.5">
                           {doc.specialization}
                         </p>
-                        <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1">
+                        <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-1.5">
                           <span>Reg: {doc.reg_no || 'Verified'}</span>
                           {doc.daily_quota && <span>&bull; Cap: {doc.daily_quota}/day</span>}
                         </div>
@@ -687,35 +737,33 @@ export function PatientSlotBookingPortal({
             )}
           </div>
 
-          {/* 2. Select Date */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>Consultation Date</span>
-            </label>
-            <input
-              type="date"
-              required
-              min={getTodayIST()}
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="w-full sm:w-64 px-4 py-2.5 text-xs font-bold border border-slate-200 rounded-xl bg-white focus:border-blue-500 focus:outline-hidden shadow-2xs"
-            />
-          </div>
-
-          {/* 3. Slot Availability Picker */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[#2563EB]" />
-                <span>Available Consultation Slots</span>
-              </label>
-
-              {slotMeta.availableCount !== undefined && (
-                <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-100">
-                  {slotMeta.availableCount} Open Slots
+          {/* 02 & 03. Date & Slot Availability Picker */}
+          <div className="bg-white rounded-2xl border border-[#ECEEF2] p-5 sm:p-6 shadow-2xs space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+              <div>
+                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
+                  02 • Date &amp; Time Slot
                 </span>
-              )}
+                <h2 className="text-sm sm:text-base font-semibold text-[#16191E] mt-0.5">
+                  Choose Consultation Slot
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <input
+                  type="date"
+                  required
+                  min={getTodayIST()}
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="px-3.5 py-2 text-xs font-medium border border-slate-200 rounded-xl bg-white focus:border-[#2563EB] focus:outline-hidden"
+                />
+                {slotMeta.availableCount !== undefined && (
+                  <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200/70">
+                    {slotMeta.availableCount} Open Slots
+                  </span>
+                )}
+              </div>
             </div>
 
             {isLoadingSlots ? (
@@ -822,16 +870,20 @@ export function PatientSlotBookingPortal({
             )}
           </div>
 
-          {/* 4. Patient Contact Details */}
-          <div className="space-y-4 pt-4 border-t border-slate-100">
-            <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>Patient Information</span>
-            </h3>
+          {/* 03. Patient Contact Details */}
+          <div className="bg-white rounded-2xl border border-[#ECEEF2] p-5 sm:p-6 shadow-2xs space-y-4">
+            <div>
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
+                03 • Patient Information
+              </span>
+              <h2 className="text-sm sm:text-base font-semibold text-[#16191E] mt-0.5">
+                Enter Patient Details
+              </h2>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   Full Name *
                 </label>
                 <input
@@ -840,12 +892,12 @@ export function PatientSlotBookingPortal({
                   placeholder="e.g. Rahul Sharma"
                   value={patientName}
                   onChange={(e) => setPatientName(e.target.value)}
-                  className="w-full px-4 py-2.5 text-xs border border-slate-200 rounded-xl focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-4 py-2.5 text-xs border border-slate-200 rounded-xl focus:border-[#2563EB] focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   Mobile Number (10 digits) *
                 </label>
                 <input
@@ -854,14 +906,14 @@ export function PatientSlotBookingPortal({
                   placeholder="e.g. 9847123456"
                   value={patientPhone}
                   onChange={(e) => setPatientPhone(e.target.value)}
-                  className="w-full px-4 py-2.5 text-xs border border-slate-200 rounded-xl focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-4 py-2.5 text-xs border border-slate-200 rounded-xl focus:border-[#2563EB] focus:outline-hidden"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Age</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Age</label>
                 <input
                   type="number"
                   min={1}
@@ -869,16 +921,16 @@ export function PatientSlotBookingPortal({
                   placeholder="e.g. 32"
                   value={patientAge}
                   onChange={(e) => setPatientAge(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:border-[#2563EB] focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Gender</label>
                 <select
                   value={patientGender}
                   onChange={(e) => setPatientGender(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:border-[#2563EB] focus:outline-hidden"
                 >
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
@@ -887,40 +939,40 @@ export function PatientSlotBookingPortal({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Priority</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Priority</label>
                 <select
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:border-[#2563EB] focus:outline-hidden"
                 >
                   <option value="Normal">Normal</option>
                   <option value="Urgent">Urgent / Emergency</option>
                 </select>
               </div>
             </div>
-          </div>
 
-          {/* Submit Reservation Button */}
-          <div className="pt-4 border-t border-slate-100">
-            <button
-              type="submit"
-              disabled={isSubmitting || !selectedSlot}
-              className="w-full py-3.5 px-6 rounded-2xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-500/20 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              {isSubmitting ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Reserving Slot &amp; Generating Pass...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>
-                    Confirm Booking &bull; {selectedSlot ? selectedSlot.time_str : 'Select Time Slot'}
-                  </span>
-                </>
-              )}
-            </button>
+            {/* Submit Reservation Button */}
+            <div className="pt-4 border-t border-slate-100">
+              <button
+                type="submit"
+                disabled={isSubmitting || !selectedSlot}
+                className="w-full py-3 px-6 rounded-full bg-[#2563EB] hover:bg-blue-700 text-white font-medium text-xs sm:text-sm shadow-2xs transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                {isSubmitting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Reserving Slot &amp; Generating Pass...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      Confirm Booking &bull; {selectedSlot ? selectedSlot.time_str : 'Select Time Slot'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </form>
 

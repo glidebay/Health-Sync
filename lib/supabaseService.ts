@@ -1243,7 +1243,7 @@ export async function registerWalkinPatientDb(params: {
         p_visit_type: 'Walk-in',
         p_booking_channel: 'Walk-in',
         p_priority: params.priority || 'Normal',
-        p_scheduled_time: new Date().toISOString(),
+        p_scheduled_time: null,
       });
 
       if (!rpcError && rpcData && rpcData.success !== false) {
