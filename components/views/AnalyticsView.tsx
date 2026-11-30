@@ -630,83 +630,146 @@ export function AnalyticsView({
       setFetchError(null);
 
       try {
-        let locQuery = supabase
-          .from('clinic_locations')
-          .select('id, branch_name, clinic_id, is_active')
-          .neq('is_active', false);
-        if (clinicId) {
-          locQuery = locQuery.eq('clinic_id', clinicId);
-        } else if (locationId) {
-          locQuery = locQuery.eq('id', locationId);
-        }
+        // 1. Primary: Single-call PostgreSQL RPC returning all 11 datasets in one round-trip
+        const rpcData = await fetchFullAnalyticsDashboardDb({ clinicId, locationId });
+        const hasSingleCallPayload = Boolean(rpcData && rpcData.success && Array.isArray(rpcData.appointments));
 
-        let docQuery = supabase
-          .from('doctors')
-          .select('id, full_name, daily_quota, clinic_id, location_id')
-          .neq('is_deleted', true);
-        if (clinicId) {
-          docQuery = docQuery.eq('clinic_id', clinicId);
-        } else if (locationId) {
-          docQuery = docQuery.eq('location_id', locationId);
-        }
+        let branchRows: any[] = [];
+        let docRows: any[] = [];
+        let apptRows: any[] = [];
+        let apptErrorMsg: string | null = null;
+        let logRows: any[] = [];
+        let waRows: any[] = [];
+        let invRows: any[] = [];
+        let medRows: any[] = [];
+        let batchRows: any[] = [];
+        let rxRows: any[] = [];
+        let movRows: any[] = [];
 
-        let apptQuery = supabase
-          .from('appointments')
-          .select('*')
-          .gte('scheduled_time', sixMonthsStartIso)
-          .order('scheduled_time', { ascending: true })
-          .limit(5000);
-        if (clinicId) {
-          apptQuery = apptQuery.eq('clinic_id', clinicId);
-        } else if (locationId) {
-          apptQuery = apptQuery.eq('location_id', locationId);
-        }
+        if (hasSingleCallPayload) {
+          branchRows = Array.isArray(rpcData.branches) ? rpcData.branches : [];
+          docRows = Array.isArray(rpcData.doctors) ? rpcData.doctors : [];
+          apptRows = Array.isArray(rpcData.appointments) ? rpcData.appointments : [];
+          logRows = Array.isArray(rpcData.appointment_logs) ? rpcData.appointment_logs : [];
+          waRows = Array.isArray(rpcData.whatsapp_requests) ? rpcData.whatsapp_requests : [];
+          invRows = Array.isArray(rpcData.inventory) ? rpcData.inventory : [];
+          medRows = Array.isArray(rpcData.medicines) ? rpcData.medicines : [];
+          batchRows = Array.isArray(rpcData.medicine_batches) ? rpcData.medicine_batches : [];
+          rxRows = Array.isArray(rpcData.prescribed_medications) ? rpcData.prescribed_medications : [];
+          movRows = Array.isArray(rpcData.stock_movements) ? rpcData.stock_movements : [];
+        } else {
+          // 2. Fallback: Direct table queries if single-call RPC is not yet deployed
+          let locQuery = supabase
+            .from('clinic_locations')
+            .select('id, branch_name, clinic_id, is_active')
+            .neq('is_active', false);
+          if (clinicId) {
+            locQuery = locQuery.eq('clinic_id', clinicId);
+          } else if (locationId) {
+            locQuery = locQuery.eq('id', locationId);
+          }
 
-        let waQuery = supabase
-          .from('whatsapp_requests')
-          .select('*')
-          .gte('created_at', sixMonthsStartIso)
-          .limit(3000);
-        if (locationId) {
-          waQuery = waQuery.eq('location_id', locationId);
-        }
+          let docQuery = supabase
+            .from('doctors')
+            .select('id, full_name, daily_quota, clinic_id, location_id')
+            .neq('is_deleted', true);
+          if (clinicId) {
+            docQuery = docQuery.eq('clinic_id', clinicId);
+          } else if (locationId) {
+            docQuery = docQuery.eq('location_id', locationId);
+          }
 
-        const [
-          locRes,
-          docRes,
-          apptRes,
-          rpcRes,
-          rxRes,
-          invRes,
-          medRes,
-          batchRes,
-          movRes,
-          logsRes,
-          waRes,
-        ] = await Promise.allSettled([
-          locQuery,
-          docQuery,
-          apptQuery,
-          fetchFullAnalyticsDashboardDb({ clinicId, locationId }),
-          supabase.from('prescribed_medications').select('appointment_id, inventory_id, dispensed_quantity, medicine_name, created_at').limit(5000),
-          supabase.from('inventory').select('*').limit(2000),
-          supabase.from('medicines').select('id, brand_name, generic_name, clinic_id').limit(2000),
-          supabase.from('medicine_batches').select('id, medicine_id, available_quantity, purchase_price, selling_price, clinic_id, location_id').limit(3000),
-          supabase
-            .from('stock_movements')
-            .select('medicine_id, batch_id, movement_type, quantity, date')
-            .eq('movement_type', 'Dispensing')
-            .gte('date', sixMonthsStartIso)
-            .limit(5000),
-          supabase.from('appointment_logs').select('appointment_id, reason, action, logged_at').limit(3000),
-          waQuery,
-        ]);
+          let apptQuery = supabase
+            .from('appointments')
+            .select('*')
+            .gte('scheduled_time', sixMonthsStartIso)
+            .order('scheduled_time', { ascending: true })
+            .limit(5000);
+          if (clinicId) {
+            apptQuery = apptQuery.eq('clinic_id', clinicId);
+          } else if (locationId) {
+            apptQuery = apptQuery.eq('location_id', locationId);
+          }
+
+          let waQuery = supabase
+            .from('whatsapp_requests')
+            .select('*')
+            .gte('created_at', sixMonthsStartIso)
+            .limit(3000);
+          if (locationId) {
+            waQuery = waQuery.eq('location_id', locationId);
+          }
+
+          const [
+            locRes,
+            docRes,
+            apptRes,
+            rxRes,
+            invRes,
+            medRes,
+            batchRes,
+            movRes,
+            logsRes,
+            waRes,
+          ] = await Promise.allSettled([
+            locQuery,
+            docQuery,
+            apptQuery,
+            supabase.from('prescribed_medications').select('appointment_id, inventory_id, dispensed_quantity, medicine_name, created_at').limit(5000),
+            supabase.from('inventory').select('*').limit(2000),
+            supabase.from('medicines').select('id, brand_name, generic_name, clinic_id').limit(2000),
+            supabase.from('medicine_batches').select('id, medicine_id, available_quantity, purchase_price, selling_price, clinic_id, location_id').limit(3000),
+            supabase
+              .from('stock_movements')
+              .select('medicine_id, batch_id, movement_type, quantity, date')
+              .eq('movement_type', 'Dispensing')
+              .gte('date', sixMonthsStartIso)
+              .limit(5000),
+            supabase.from('appointment_logs').select('appointment_id, reason, action, logged_at').limit(3000),
+            waQuery,
+          ]);
+
+          if (locRes.status === 'fulfilled' && !locRes.value.error && Array.isArray(locRes.value.data)) {
+            branchRows = locRes.value.data;
+          }
+          if (docRes.status === 'fulfilled' && !docRes.value.error && Array.isArray(docRes.value.data)) {
+            docRows = docRes.value.data;
+          }
+          if (apptRes.status === 'fulfilled') {
+            if (apptRes.value.error) {
+              apptErrorMsg = apptRes.value.error.message;
+            } else if (Array.isArray(apptRes.value.data)) {
+              apptRows = apptRes.value.data;
+            }
+          }
+          if (logsRes.status === 'fulfilled' && !logsRes.value.error && Array.isArray(logsRes.value.data)) {
+            logRows = logsRes.value.data;
+          }
+          if (waRes.status === 'fulfilled' && !waRes.value.error && Array.isArray(waRes.value.data)) {
+            waRows = waRes.value.data;
+          }
+          if (invRes.status === 'fulfilled' && !invRes.value.error && Array.isArray(invRes.value.data)) {
+            invRows = invRes.value.data;
+          }
+          if (medRes.status === 'fulfilled' && !medRes.value.error && Array.isArray(medRes.value.data)) {
+            medRows = medRes.value.data;
+          }
+          if (batchRes.status === 'fulfilled' && !batchRes.value.error && Array.isArray(batchRes.value.data)) {
+            batchRows = batchRes.value.data;
+          }
+          if (rxRes.status === 'fulfilled' && !rxRes.value.error && Array.isArray(rxRes.value.data)) {
+            rxRows = rxRes.value.data;
+          }
+          if (movRes.status === 'fulfilled' && !movRes.value.error && Array.isArray(movRes.value.data)) {
+            movRows = movRes.value.data;
+          }
+        }
 
         if (!isMounted) return;
 
-        if (locRes.status === 'fulfilled' && !locRes.value.error && Array.isArray(locRes.value.data)) {
+        if (branchRows.length > 0) {
           setBranches(
-            locRes.value.data.map((b: Record<string, unknown>) => ({
+            branchRows.map((b: Record<string, unknown>) => ({
               id: String(b.id),
               name: String(b.branch_name || 'Main Branch'),
             }))
@@ -717,19 +780,17 @@ export function AnalyticsView({
 
         const docList: DoctorOption[] = [];
         const docNameMap = new Map<string, string>();
-        if (docRes.status === 'fulfilled' && !docRes.value.error && Array.isArray(docRes.value.data)) {
-          for (const d of docRes.value.data) {
-            const id = String(d.id);
-            const name = String(d.full_name || 'Doctor');
-            const quota = typeof d.daily_quota === 'number' && d.daily_quota > 0 ? d.daily_quota : 30;
-            docList.push({ id, name, dailyQuota: quota });
-            docNameMap.set(id, name);
-          }
+        for (const d of docRows) {
+          const id = String(d.id);
+          const name = String(d.full_name || 'Doctor');
+          const quota = typeof d.daily_quota === 'number' && d.daily_quota > 0 ? d.daily_quota : 30;
+          docList.push({ id, name, dailyQuota: quota });
+          docNameMap.set(id, name);
         }
         setDoctors(docList);
 
-        if (rpcRes.status === 'fulfilled' && rpcRes.value && typeof rpcRes.value.avg_consultation_duration_mins === 'number' && rpcRes.value.avg_consultation_duration_mins > 0) {
-          setRpcAvgDuration(Math.round(rpcRes.value.avg_consultation_duration_mins));
+        if (rpcData && typeof rpcData.avg_consultation_duration_mins === 'number' && rpcData.avg_consultation_duration_mins > 0) {
+          setRpcAvgDuration(Math.round(rpcData.avg_consultation_duration_mins));
         } else {
           setRpcAvgDuration(null);
         }
@@ -738,23 +799,20 @@ export function AnalyticsView({
         const leaveEvents: LeaveRecord[] = [];
         const seenLeaveKeys = new Set<string>();
 
-        if (logsRes.status === 'fulfilled' && !logsRes.value.error && Array.isArray(logsRes.value.data)) {
-          for (const log of logsRes.value.data) {
-            const reasonStr = String(log.reason || '').toLowerCase();
-            if (reasonStr.includes('late') && log.appointment_id) {
-              lateApptIds.add(String(log.appointment_id));
-            }
+        for (const log of logRows) {
+          const reasonStr = String(log.reason || '').toLowerCase();
+          if (reasonStr.includes('late') && log.appointment_id) {
+            lateApptIds.add(String(log.appointment_id));
           }
         }
 
         const normalizedAppts: NormalizedAppointment[] = [];
         const apptMetaById = new Map<string, NormalizedAppointment>();
 
-        if (apptRes.status === 'fulfilled') {
-          if (apptRes.value.error) {
-            setFetchError(apptRes.value.error.message);
-          } else {
-            for (const row of apptRes.value.data || []) {
+        if (apptErrorMsg) {
+          setFetchError(apptErrorMsg);
+        } else {
+          for (const row of apptRows) {
               const status = String(row.status || 'Waiting');
               const lowerStatus = status.toLowerCase();
               const ist = parseISTDateAndHour(row.scheduled_time || row.created_at);
@@ -816,31 +874,28 @@ export function AnalyticsView({
               normalizedAppts.push(apptObj);
               apptMetaById.set(apptId, apptObj);
             }
-          }
         }
         setDbAppointments(normalizedAppts);
 
-        if (logsRes.status === 'fulfilled' && !logsRes.value.error && Array.isArray(logsRes.value.data)) {
-          for (const log of logsRes.value.data) {
-            const actionStr = String(log.action || '').toLowerCase();
-            const reasonStr = String(log.reason || '').toLowerCase();
-            if (reasonStr.includes('leave') || actionStr.includes('reassigned')) {
-              const linked = log.appointment_id ? apptMetaById.get(String(log.appointment_id)) : undefined;
-              const ist = parseISTDateAndHour(log.logged_at);
-              const dKey = linked?.dateKey || (ist ? `${formatMonthKey(ist.year, ist.month)}-${String(ist.day).padStart(2, '0')}` : '');
-              const docId = linked?.doctorId || '';
-              if (dKey && docId && docNameMap.has(docId)) {
-                const key = `${docId}-${dKey}`;
-                if (!seenLeaveKeys.has(key)) {
-                  seenLeaveKeys.add(key);
-                  leaveEvents.push({
-                    dateKey: dKey,
-                    doctorId: docId,
-                    doctorName: docNameMap.get(docId) || 'Doctor',
-                    type: 'Reallocated / Leave',
-                    upcoming: dKey > todayIST,
-                  });
-                }
+        for (const log of logRows) {
+          const actionStr = String(log.action || '').toLowerCase();
+          const reasonStr = String(log.reason || '').toLowerCase();
+          if (reasonStr.includes('leave') || actionStr.includes('reassigned')) {
+            const linked = log.appointment_id ? apptMetaById.get(String(log.appointment_id)) : undefined;
+            const ist = parseISTDateAndHour(log.logged_at);
+            const dKey = linked?.dateKey || (ist ? `${formatMonthKey(ist.year, ist.month)}-${String(ist.day).padStart(2, '0')}` : '');
+            const docId = linked?.doctorId || '';
+            if (dKey && docId && docNameMap.has(docId)) {
+              const key = `${docId}-${dKey}`;
+              if (!seenLeaveKeys.has(key)) {
+                seenLeaveKeys.add(key);
+                leaveEvents.push({
+                  dateKey: dKey,
+                  doctorId: docId,
+                  doctorName: docNameMap.get(docId) || 'Doctor',
+                  type: 'Reallocated / Leave',
+                  upcoming: dKey > todayIST,
+                });
               }
             }
           }
@@ -848,103 +903,93 @@ export function AnalyticsView({
         setDbLeaves(leaveEvents);
 
         const waRecords: WaLinkRecord[] = [];
-        if (waRes.status === 'fulfilled' && !waRes.value.error && Array.isArray(waRes.value.data)) {
-          for (const wr of waRes.value.data) {
-            const ist = parseISTDateAndHour(wr.created_at);
-            const dKey = ist
-              ? `${formatMonthKey(ist.year, ist.month)}-${String(ist.day).padStart(2, '0')}`
-              : String(wr.preferred_date || todayIST);
-            const st = String(wr.status || '').toLowerCase();
-            const booked = st === 'confirmed' || st === 'completed' || st === 'booked';
-            waRecords.push({
-              dateKey: dKey,
-              branchId: String(wr.location_id || ''),
-              booked,
-            });
-          }
+        for (const wr of waRows) {
+          const ist = parseISTDateAndHour(wr.created_at);
+          const dKey = ist
+            ? `${formatMonthKey(ist.year, ist.month)}-${String(ist.day).padStart(2, '0')}`
+            : String(wr.preferred_date || todayIST);
+          const st = String(wr.status || '').toLowerCase();
+          const booked = st === 'confirmed' || st === 'completed' || st === 'booked';
+          waRecords.push({
+            dateKey: dKey,
+            branchId: String(wr.location_id || ''),
+            booked,
+          });
         }
         setDbWaLinks(waRecords);
 
         const invPriceById = new Map<string, { name: string; sell: number | null; cost: number | null }>();
         const stockRows: PharmacyStockRow[] = [];
 
-        if (invRes.status === 'fulfilled' && !invRes.value.error && Array.isArray(invRes.value.data)) {
-          for (const inv of invRes.value.data) {
-            if (clinicId && inv.clinic_id && String(inv.clinic_id) !== clinicId) continue;
-            const label = String(inv.brand_name || inv.generic_name || 'Medicine');
-            const qty = Number(inv.stock_quantity) || 0;
-            const sell = typeof inv.unit_price === 'number' && inv.unit_price > 0 ? inv.unit_price : null;
-            const cost = typeof inv.purchase_price === 'number' && inv.purchase_price > 0 ? inv.purchase_price : sell;
-            invPriceById.set(String(inv.id), { name: label, sell, cost });
+        for (const inv of invRows) {
+          if (clinicId && inv.clinic_id && String(inv.clinic_id) !== clinicId) continue;
+          const label = String(inv.brand_name || inv.generic_name || 'Medicine');
+          const qty = Number(inv.stock_quantity) || 0;
+          const sell = typeof inv.unit_price === 'number' && inv.unit_price > 0 ? inv.unit_price : null;
+          const cost = typeof inv.purchase_price === 'number' && inv.purchase_price > 0 ? inv.purchase_price : sell;
+          invPriceById.set(String(inv.id), { name: label, sell, cost });
+          stockRows.push({
+            branchId: String(inv.location_id || ''),
+            molecule: label,
+            unitsOnHand: qty,
+            stockValue: cost !== null ? qty * cost : null,
+          });
+        }
+
+        const medNameById = new Map<string, string>();
+        for (const m of medRows) {
+          if (clinicId && m.clinic_id && String(m.clinic_id) !== clinicId) continue;
+          medNameById.set(String(m.id), String(m.brand_name || m.generic_name || 'Medicine'));
+        }
+
+        const batchPriceById = new Map<string, { sell: number | null; cost: number | null }>();
+        for (const b of batchRows) {
+          if (clinicId && b.clinic_id && String(b.clinic_id) !== clinicId) continue;
+          const sell = typeof b.selling_price === 'number' && b.selling_price > 0 ? b.selling_price : null;
+          const cost = typeof b.purchase_price === 'number' && b.purchase_price > 0 ? b.purchase_price : null;
+          batchPriceById.set(String(b.id), { sell, cost });
+
+          const qty = Number(b.available_quantity) || 0;
+          const medName = medNameById.get(String(b.medicine_id));
+          if (medName && qty >= 0) {
             stockRows.push({
-              branchId: String(inv.location_id || ''),
-              molecule: label,
+              branchId: String(b.location_id || ''),
+              molecule: medName,
               unitsOnHand: qty,
               stockValue: cost !== null ? qty * cost : null,
             });
           }
         }
-
-        const medNameById = new Map<string, string>();
-        if (medRes.status === 'fulfilled' && !medRes.value.error && Array.isArray(medRes.value.data)) {
-          for (const m of medRes.value.data) {
-            if (clinicId && m.clinic_id && String(m.clinic_id) !== clinicId) continue;
-            medNameById.set(String(m.id), String(m.brand_name || m.generic_name || 'Medicine'));
-          }
-        }
-
-        const batchPriceById = new Map<string, { sell: number | null; cost: number | null }>();
-        if (batchRes.status === 'fulfilled' && !batchRes.value.error && Array.isArray(batchRes.value.data)) {
-          for (const b of batchRes.value.data) {
-            if (clinicId && b.clinic_id && String(b.clinic_id) !== clinicId) continue;
-            const sell = typeof b.selling_price === 'number' && b.selling_price > 0 ? b.selling_price : null;
-            const cost = typeof b.purchase_price === 'number' && b.purchase_price > 0 ? b.purchase_price : null;
-            batchPriceById.set(String(b.id), { sell, cost });
-
-            const qty = Number(b.available_quantity) || 0;
-            const medName = medNameById.get(String(b.medicine_id));
-            if (medName && qty >= 0) {
-              stockRows.push({
-                branchId: String(b.location_id || ''),
-                molecule: medName,
-                unitsOnHand: qty,
-                stockValue: cost !== null ? qty * cost : null,
-              });
-            }
-          }
-        }
         setDbStock(stockRows);
 
         const salesList: PharmacySaleEvent[] = [];
-        if (rxRes.status === 'fulfilled' && !rxRes.value.error && Array.isArray(rxRes.value.data)) {
-          for (const rx of rxRes.value.data) {
-            const qty = Number(rx.dispensed_quantity) || 0;
-            if (qty <= 0) continue;
-            const linkedAppt = rx.appointment_id ? apptMetaById.get(String(rx.appointment_id)) : undefined;
-            const ist = linkedAppt ? null : parseISTDateAndHour(rx.created_at);
-            const dateKey = linkedAppt
-              ? linkedAppt.dateKey
-              : ist
-              ? `${formatMonthKey(ist.year, ist.month)}-${String(ist.day).padStart(2, '0')}`
-              : todayIST;
+        for (const rx of rxRows) {
+          const qty = Number(rx.dispensed_quantity) || 0;
+          if (qty <= 0) continue;
+          const linkedAppt = rx.appointment_id ? apptMetaById.get(String(rx.appointment_id)) : undefined;
+          const ist = linkedAppt ? null : parseISTDateAndHour(rx.created_at);
+          const dateKey = linkedAppt
+            ? linkedAppt.dateKey
+            : ist
+            ? `${formatMonthKey(ist.year, ist.month)}-${String(ist.day).padStart(2, '0')}`
+            : todayIST;
 
-            const invInfo = rx.inventory_id ? invPriceById.get(String(rx.inventory_id)) : undefined;
-            const molecule = String(rx.medicine_name || invInfo?.name || 'Prescribed Medicine').trim();
+          const invInfo = rx.inventory_id ? invPriceById.get(String(rx.inventory_id)) : undefined;
+          const molecule = String(rx.medicine_name || invInfo?.name || 'Prescribed Medicine').trim();
 
-            salesList.push({
-              dateKey,
-              branchId: linkedAppt?.branchId || '',
-              doctorId: linkedAppt?.doctorId || '',
-              molecule,
-              qty,
-              revenue: invInfo?.sell ? qty * invInfo.sell : null,
-              cost: invInfo?.cost ? qty * invInfo.cost : null,
-            });
-          }
+          salesList.push({
+            dateKey,
+            branchId: linkedAppt?.branchId || '',
+            doctorId: linkedAppt?.doctorId || '',
+            molecule,
+            qty,
+            revenue: invInfo?.sell ? qty * invInfo.sell : null,
+            cost: invInfo?.cost ? qty * invInfo.cost : null,
+          });
         }
 
-        if (salesList.length === 0 && movRes.status === 'fulfilled' && !movRes.value.error && Array.isArray(movRes.value.data)) {
-          for (const mv of movRes.value.data) {
+        if (salesList.length === 0) {
+          for (const mv of movRows) {
             const qty = Number(mv.quantity) || 0;
             if (qty <= 0) continue;
             const ist = parseISTDateAndHour(mv.date);

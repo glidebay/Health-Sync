@@ -242,6 +242,13 @@ export function SettingsView({
             rx_template_enabled: Boolean(s.is_custom_pad_active),
             rx_template_print_bg: s.print_bg_graphic !== false,
             rx_footer_text: s.rx_footer_text || '',
+            allow_quota_override: s.allow_quota_override ?? true,
+            auto_move_unattended: s.auto_move_unattended ?? false,
+            require_doctor_pin: s.require_doctor_pin_for_rx ?? true,
+            pin_lock_timeout_mins: String(s.pin_autolock_minutes ?? 10),
+            enable_whatsapp_autoresponder: s.whatsapp_enabled ?? true,
+            auto_deduct_inventory: s.pharmacy_realtime_stock ?? true,
+            default_reorder_threshold: s.pharmacy_expiry_threshold_days ?? 60,
           };
           if (s.rx_calibrations) {
             patch.rx_template_fields =
@@ -253,7 +260,8 @@ export function SettingsView({
         }
       });
     }
-  }, [effectiveClinicId, effectiveLocationId, adminPin, clinicLocations]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveClinicId, effectiveLocationId, adminPin]);
 
   const menuScrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -705,26 +713,31 @@ export function SettingsView({
                     </div>
 
                     <div className="pt-3 border-t border-slate-100 min-w-0">
-                        {meta.uiWidget === 'toggle' && (
-                          <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/80">
-                            <span className="text-xs font-medium text-slate-700">
-                              {val ? 'Enabled' : 'Disabled'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleFieldChange(meta.key, !val)}
-                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer p-0.5 shadow-2xs ${
-                                val ? 'bg-[#2563EB]' : 'bg-slate-300'
-                              }`}
-                            >
-                              <span
-                                className={`block h-5 w-5 rounded-full bg-white shadow-xs transition-transform duration-200 ease-out ${
-                                  val ? 'translate-x-5' : 'translate-x-0'
+                        {meta.uiWidget === 'toggle' && (() => {
+                          const isToggleOn = typeof val === 'boolean' ? val : String(val).toLowerCase() === 'true';
+                          return (
+                            <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/80">
+                              <span className="text-xs font-medium text-slate-700">
+                                {isToggleOn ? 'Enabled' : 'Disabled'}
+                              </span>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={isToggleOn}
+                                onClick={() => handleFieldChange(meta.key, !isToggleOn)}
+                                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer p-0.5 shadow-2xs ${
+                                  isToggleOn ? 'bg-[#2563EB]' : 'bg-slate-300'
                                 }`}
-                              />
-                            </button>
-                          </div>
-                        )}
+                              >
+                                <span
+                                  className={`block h-5 w-5 rounded-full bg-white shadow-xs transition-transform duration-200 ease-out ${
+                                    isToggleOn ? 'translate-x-5' : 'translate-x-0'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+                          );
+                        })()}
 
                         {meta.uiWidget === 'number' && (
                           <div className="flex items-center space-x-3">
