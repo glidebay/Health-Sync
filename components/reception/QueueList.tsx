@@ -84,6 +84,7 @@ export function QueueList({
 }: QueueListProps) {
   const todayIST = useMemo(() => getTodayIST(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayIST);
+  const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [dbPatients, setDbPatients] = useState<Patient[] | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -93,7 +94,7 @@ export function QueueList({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedDate]);
+  }, [selectedDate, selectedDoctorFilter]);
 
   const loadData = useCallback(
     async (silent: boolean = false) => {
@@ -157,9 +158,40 @@ export function QueueList({
     return dbPatients !== null ? dbPatients : queue;
   }, [dbPatients, queue]);
 
-  const currentPatients = useMemo(() => {
-    return rawPatients.filter((p) => p.status !== 'Cancelled' && p.status !== 'Completed');
+  const activePatientsAllDoctors = useMemo(() => {
+    return rawPatients
+      .filter((p) => p.status !== 'Cancelled' && p.status !== 'Completed')
+      .slice()
+      .sort((a, b) => {
+        const tokA = Number(a.queueTokenNo ?? 999999);
+        const tokB = Number(b.queueTokenNo ?? 999999);
+        if (tokA !== tokB) return tokA - tokB;
+        return String(a.time || '').localeCompare(String(b.time || ''));
+      });
   }, [rawPatients]);
+
+  const doctorTabs = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; count: number }>();
+    for (const p of activePatientsAllDoctors) {
+      const id = p.doctorId || (p.doctorName ? `name:${p.doctorName}` : 'unassigned');
+      const name = p.doctorName || 'Assigned Doctor';
+      const existing = map.get(id);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(id, { id, name, count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [activePatientsAllDoctors]);
+
+  const currentPatients = useMemo(() => {
+    if (selectedDoctorFilter === 'all') return activePatientsAllDoctors;
+    return activePatientsAllDoctors.filter((p) => {
+      const id = p.doctorId || (p.doctorName ? `name:${p.doctorName}` : 'unassigned');
+      return id === selectedDoctorFilter;
+    });
+  }, [activePatientsAllDoctors, selectedDoctorFilter]);
 
   const totalPages = Math.max(1, Math.ceil(currentPatients.length / itemsPerPage));
 
@@ -254,8 +286,39 @@ export function QueueList({
           </div>
         </div>
 
+        {/* Doctor-wise Filter Pills */}
+        {doctorTabs.length > 0 && (
+          <div className="mt-5 flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setSelectedDoctorFilter('all')}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition cursor-pointer border ${
+                selectedDoctorFilter === 'all'
+                  ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              All Doctors ({activePatientsAllDoctors.length})
+            </button>
+            {doctorTabs.map((doc) => (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => setSelectedDoctorFilter(doc.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition cursor-pointer border ${
+                  selectedDoctorFilter === doc.id
+                    ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {doc.name} ({doc.count})
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Divided Queue List */}
-        <div className="mt-7">
+        <div className="mt-6">
           {currentPatients.length === 0 ? (
             <div className="border-y border-slate-200/80 py-12 text-center">
               <div className="w-11 h-11 rounded-full border border-slate-200 bg-slate-50 text-slate-500 flex items-center justify-center mx-auto mb-3.5">
@@ -342,6 +405,11 @@ export function QueueList({
                           <li className="rounded-full border border-slate-200 px-3 py-0.5 text-[11px] font-normal text-slate-600 bg-white">
                             {isOnline ? 'Online (WhatsApp)' : 'Walk-in Visit'}
                           </li>
+                          {p.doctorName && (
+                            <li className="rounded-full border border-blue-200/70 bg-blue-50/70 px-3 py-0.5 text-[11px] font-medium text-[#2563EB]">
+                              {p.doctorName}
+                            </li>
+                          )}
                           {isUrgent && (
                             <li className="rounded-full border border-rose-200 bg-rose-50 px-3 py-0.5 text-[11px] font-medium text-rose-700">
                               Urgent Priority

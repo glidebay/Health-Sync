@@ -254,10 +254,10 @@ BEGIN
   v_clinical_subtitle := format('Peak: %s (%s pts) • %s/%s daily quota (%s%%)', 
     v_peak_hour_label, v_peak_hour_count, v_today_patients, v_daily_quota, v_quota_used_pct);
 
-  -- 7. RIGHT CARD: Real 7-Day Intake Trend
+  -- 7. RIGHT CARD: Current Week Intake Trend (Sunday to Saturday)
   WITH last_7_days AS (
-    SELECT (v_today - (d || ' days')::interval)::date AS day_date
-    FROM generate_series(6, 0, -1) AS d
+    SELECT ((v_today - EXTRACT(DOW FROM v_today)::integer) + (d || ' days')::interval)::date AS day_date
+    FROM generate_series(0, 6) AS d
   ),
   daily_counts AS (
     SELECT

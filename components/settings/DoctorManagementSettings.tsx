@@ -348,11 +348,10 @@ export function DoctorManagementSettings({
 
       {statusMessage && (
         <div
-          className={`p-4 rounded-2xl text-xs font-medium flex items-center gap-2.5 ${
-            statusMessage.type === 'success'
+          className={`p-4 rounded-2xl text-xs font-medium flex items-center gap-2.5 ${statusMessage.type === 'success'
               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
               : 'bg-rose-50 text-rose-800 border border-rose-200/80'
-          }`}
+            }`}
         >
           {statusMessage.type === 'success' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
@@ -492,7 +491,7 @@ export function DoctorManagementSettings({
                       )}
                     </>
                   ) : (
-                    <span className="text-[11px] text-slate-400 italic">
+                    <span className="text-[11px] text-slate-400 ">
                       Managed by Clinic Admin
                     </span>
                   )}

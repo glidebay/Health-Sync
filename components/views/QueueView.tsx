@@ -68,7 +68,7 @@ export function QueueView({
   queue,
   onStartConsultation,
   onRefresh,
-  itemsPerPage = 5,
+  itemsPerPage = 6,
   locationId,
   clinicId,
   doctorId,
@@ -358,11 +358,6 @@ export function QueueView({
                           <li className="rounded-full border border-slate-200 px-3 py-0.5 text-[11px] font-normal text-slate-600 bg-white">
                             {isOnline ? 'Online (WhatsApp)' : 'Walk-in Visit'}
                           </li>
-                          {p.doctorName && (
-                            <li className="rounded-full border border-blue-200/70 bg-blue-50/70 px-3 py-0.5 text-[11px] font-medium text-[#2563EB]">
-                              {p.doctorName}
-                            </li>
-                          )}
                           {isUrgent && (
                             <li className="rounded-full border border-rose-200 bg-rose-50 px-3 py-0.5 text-[11px] font-medium text-rose-700">
                               Urgent Priority

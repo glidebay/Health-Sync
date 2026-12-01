@@ -370,34 +370,53 @@ export function DashboardView({
     };
   }, [pavilionSummary, effectiveTotalCount, onlineAppointmentsCount, effectiveStockUnits, hourlyBars]);
 
-  // ── Right Card: 7-Day Daily Intake Trend (Walk-in vs WhatsApp) ──
+  // ── Right Card: Weekly Intake Trend (Sunday to Saturday, Walk-in vs WhatsApp) ──
   const intakeSeries = useMemo(() => {
+    const now = new Date();
+    const istParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    const y = Number(istParts.find((p) => p.type === 'year')?.value || now.getFullYear());
+    const m = Number(istParts.find((p) => p.type === 'month')?.value || now.getMonth() + 1);
+    const dayNum = Number(istParts.find((p) => p.type === 'day')?.value || now.getDate());
+    const todayLocal = new Date(y, m - 1, dayNum);
+    const dow = todayLocal.getDay(); // 0 = Sun .. 6 = Sat
+    const sundayDate = new Date(todayLocal);
+    sundayDate.setDate(todayLocal.getDate() - dow);
+
     const rpcSeries = pavilionSummary?.intake_overview?.series;
-    if (Array.isArray(rpcSeries) && rpcSeries.length > 0) {
-      return rpcSeries.map((s: any) => ({
-        day: s.day || s.month || '',
-        dateStr: s.date_str || s.day || s.month || '',
-        walkIn: Number(s.walk_in) || 0,
-        whatsapp: Number(s.whatsapp) || 0,
-      }));
+    const rpcByDate = new Map<string, any>();
+    const rpcByDay = new Map<string, any>();
+    if (Array.isArray(rpcSeries)) {
+      for (const s of rpcSeries) {
+        if (s.date_str) rpcByDate.set(String(s.date_str).toLowerCase(), s);
+        if (s.day) rpcByDay.set(String(s.day).toLowerCase(), s);
+      }
     }
 
-    // Fallback: last 7 days with today's live Walk-in / WhatsApp counts
     const todayWalkin = Math.max(0, effectiveTotalCount - onlineAppointmentsCount);
     const result = [];
-    for (let offset = 6; offset >= 0; offset--) {
-      const d = new Date(Date.now() - offset * 86400000);
-      const day = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(d);
+    for (let offset = 0; offset < 7; offset++) {
+      const d = new Date(sundayDate);
+      d.setDate(sundayDate.getDate() + offset);
+      const day = new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(d);
       const dateStr = new Intl.DateTimeFormat('en-IN', {
-        timeZone: 'Asia/Kolkata',
         day: '2-digit',
         month: 'short',
       }).format(d);
+
+      const matched =
+        rpcByDate.get(dateStr.toLowerCase()) ||
+        (offset <= dow ? rpcByDay.get(day.toLowerCase()) : undefined);
+
       result.push({
         day,
         dateStr,
-        walkIn: offset === 0 ? todayWalkin : 0,
-        whatsapp: offset === 0 ? onlineAppointmentsCount : 0,
+        walkIn: offset === dow ? (matched ? Number(matched.walk_in) || 0 : todayWalkin) : Number(matched?.walk_in) || 0,
+        whatsapp: offset === dow ? (matched ? Number(matched.whatsapp) || 0 : onlineAppointmentsCount) : Number(matched?.whatsapp) || 0,
       });
     }
     return result;
@@ -429,8 +448,14 @@ export function DashboardView({
 
   const safeTooltipIdx = useMemo(() => {
     if (intakeSeries.length === 0) return 0;
-    return Math.min(activeTooltipIndex ?? intakeSeries.length - 1, intakeSeries.length - 1);
-  }, [activeTooltipIndex, intakeSeries.length]);
+    const todayWeekday = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+    }).format(new Date());
+    const todayIdx = intakeSeries.findIndex((s) => s.day === todayWeekday);
+    const defaultIdx = todayIdx >= 0 ? todayIdx : intakeSeries.length - 1;
+    return Math.min(activeTooltipIndex ?? defaultIdx, intakeSeries.length - 1);
+  }, [activeTooltipIndex, intakeSeries]);
 
   const pts1 = useMemo(() => {
     return lineChartXCoords.map((x, i) => ({
@@ -1121,6 +1146,11 @@ Register new appointments, reschedule existing bookings, or reallocate patients 
                           <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-slate-600">
                             {isOnline ? 'Online (WhatsApp)' : 'Walk-in'}
                           </span>
+                          {p.doctorName && (
+                            <span className="rounded-full border border-blue-200/70 bg-blue-50/70 px-2.5 py-0.5 font-medium text-[#2563EB]">
+                              {p.doctorName}
+                            </span>
+                          )}
                           <span
                             className={`rounded-full px-2.5 py-0.5 font-medium ${
                               isInProgress
