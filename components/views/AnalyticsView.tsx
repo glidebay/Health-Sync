@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import Chart, { ChartConfiguration, ChartType, Plugin, ScriptableContext } from 'chart.js/auto';
 import {
@@ -26,6 +26,12 @@ import {
   Link2,
   Gauge,
   X,
+  Search,
+  FileSpreadsheet,
+  FileText,
+  Eye,
+  Phone,
+  Printer,
 } from 'lucide-react';
 import { Patient } from '@/types';
 import { AnimatedCounter } from '@/components/common/AnimatedCounter';
@@ -82,6 +88,11 @@ interface NormalizedAppointment {
   durationSource: 'measured' | 'recorded' | null;
   diagnosis: string | null;
   isLate: boolean;
+  patientAge?: number | null;
+  patientGender?: string;
+  clinicalNotes?: string;
+  medications?: string[];
+  scheduledTimeIso?: string;
 }
 
 interface PharmacySaleEvent {
@@ -521,6 +532,10 @@ function buildSampleDataset(anchorYmd: string): {
         durationSource: isCompleted ? 'measured' : null,
         diagnosis: isCompleted ? diagnoses[i % diagnoses.length] : null,
         isLate: isCompleted && i % 9 === 2,
+        patientAge: 22 + (i % 45),
+        patientGender: i % 2 === 0 ? 'Female' : 'Male',
+        clinicalNotes: isCompleted ? `${diagnoses[i % diagnoses.length]} consultation completed.` : '',
+        medications: isCompleted ? [`${meds[(i + mIdx) % meds.length].name} (${2 + (i % 4)})`] : [],
       });
 
       if (isWa) {
@@ -587,6 +602,12 @@ export function AnalyticsView({
   const [doctorQuotaPage, setDoctorQuotaPage] = useState<number>(1);
   const [overviewDateFilter, setOverviewDateFilter] = useState<string>('');
   const [overviewDoctorId, setOverviewDoctorId] = useState<string>('');
+  const [patientSearch, setPatientSearch] = useState<string>('');
+  const [patientFromDate, setPatientFromDate] = useState<string>('');
+  const [patientToDate, setPatientToDate] = useState<string>('');
+  const [patientRecordsPage, setPatientRecordsPage] = useState<number>(1);
+  const [selectedPatientRecord, setSelectedPatientRecord] = useState<NormalizedAppointment | null>(null);
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
 
   const resetDoctorPages = () => {
     setDoctorSummaryPage(1);
@@ -645,6 +666,7 @@ export function AnalyticsView({
         let batchRows: any[] = [];
         let rxRows: any[] = [];
         let movRows: any[] = [];
+        let patientRows: Record<string, unknown>[] = [];
 
         if (hasSingleCallPayload) {
           branchRows = Array.isArray(rpcData.branches) ? rpcData.branches : [];
@@ -657,6 +679,7 @@ export function AnalyticsView({
           batchRows = Array.isArray(rpcData.medicine_batches) ? rpcData.medicine_batches : [];
           rxRows = Array.isArray(rpcData.prescribed_medications) ? rpcData.prescribed_medications : [];
           movRows = Array.isArray(rpcData.stock_movements) ? rpcData.stock_movements : [];
+          patientRows = Array.isArray(rpcData.patients) ? rpcData.patients : [];
         } else {
           // 2. Fallback: Direct table queries if single-call RPC is not yet deployed
           let locQuery = supabase
@@ -767,6 +790,40 @@ export function AnalyticsView({
 
         if (!isMounted) return;
 
+        if (patientRows.length === 0 && apptRows.length > 0) {
+          const patientRes = await supabase
+            .from('patients')
+            .select('id, full_name, phone_number, age, gender')
+            .limit(5000);
+          if (!patientRes.error && Array.isArray(patientRes.data)) {
+            patientRows = patientRes.data;
+          }
+        }
+        if (!isMounted) return;
+
+        const patientById = new Map<string, { fullName: string; phone: string; age: number | null; gender: string }>();
+        for (const p of patientRows) {
+          if (!p?.id) continue;
+          patientById.set(String(p.id), {
+            fullName: String(p.full_name || '').trim(),
+            phone: String(p.phone_number || p.phone || '').trim(),
+            age: typeof p.age === 'number' ? p.age : p.age ? Number(p.age) || null : null,
+            gender: String(p.gender || '').trim(),
+          });
+        }
+
+        const rxMedsByApptId = new Map<string, string[]>();
+        for (const rx of rxRows) {
+          if (!rx?.appointment_id) continue;
+          const aId = String(rx.appointment_id);
+          const medLabel = String(rx.medicine_name || 'Prescribed Medicine').trim();
+          const qty = Number(rx.dispensed_quantity) || 0;
+          const entry = qty > 0 ? `${medLabel} (${qty})` : medLabel;
+          const list = rxMedsByApptId.get(aId) || [];
+          list.push(entry);
+          rxMedsByApptId.set(aId, list);
+        }
+
         if (branchRows.length > 0) {
           setBranches(
             branchRows.map((b: Record<string, unknown>) => ({
@@ -846,12 +903,17 @@ export function AnalyticsView({
               const cancelReason = isCancelled
                 ? String(row.cancellation_reason || 'Unspecified Reason').trim()
                 : null;
+              const pId = String(row.patient_id || '');
+              const pInfo = pId ? patientById.get(pId) : undefined;
+              const rawPatientName = String(row.patient_name || row.full_name || pInfo?.fullName || '').trim();
+              const rawPhone = String(row.phone_number || row.phone || pInfo?.phone || '').trim();
+              const rawNotes = String(row.clinical_notes || '').trim();
 
               const apptObj: NormalizedAppointment = {
                 id: apptId,
-                patientId: String(row.patient_id || ''),
-                patientName: '',
-                phone: '',
+                patientId: pId,
+                patientName: rawPatientName,
+                phone: rawPhone,
                 branchId: String(row.location_id || locationId || ''),
                 doctorId: String(row.doctor_id || ''),
                 status,
@@ -870,6 +932,11 @@ export function AnalyticsView({
                 durationSource,
                 diagnosis: isCompleted ? classifyDiagnosis(row.clinical_notes) : null,
                 isLate: lateApptIds.has(apptId),
+                patientAge: pInfo?.age ?? null,
+                patientGender: pInfo?.gender || '',
+                clinicalNotes: rawNotes,
+                medications: rxMedsByApptId.get(apptId) || [],
+                scheduledTimeIso: String(row.scheduled_time || row.created_at || ''),
               };
               normalizedAppts.push(apptObj);
               apptMetaById.set(apptId, apptObj);
@@ -1763,6 +1830,368 @@ export function AnalyticsView({
     [queueMetrics.quotaRows, doctorQuotaPage]
   );
 
+  const patientRecordsData = useMemo(() => {
+    const branchNameLookup = new Map<string, string>();
+    for (const b of activeBranches) branchNameLookup.set(b.id, b.name);
+    const doctorNameLookup = new Map<string, string>();
+    for (const d of activeDoctors) doctorNameLookup.set(d.id, d.name);
+
+    const useCustomRange = Boolean(patientFromDate || patientToDate);
+    const baseSource = useCustomRange
+      ? allScopedWithCancelled.filter((a) => {
+          if (selectedBranchId && a.branchId !== selectedBranchId) return false;
+          if (patientFromDate && a.dateKey < patientFromDate) return false;
+          if (patientToDate && a.dateKey > patientToDate) return false;
+          return true;
+        })
+      : periodAllWithCancelled;
+
+    const q = patientSearch.trim().toLowerCase();
+
+    const rows = baseSource
+      .map((a) => {
+        const bName = branchNameLookup.get(a.branchId) || branchName || 'Main Branch';
+        const dName = doctorNameLookup.get(a.doctorId) || 'Assigned Doctor';
+        return {
+          ...a,
+          branchName: bName,
+          doctorName: dName,
+        };
+      })
+      .filter((item) => {
+        if (q) {
+          const medsText = (item.medications || []).join(' ').toLowerCase();
+          const haystack = [
+            item.patientName,
+            item.phone,
+            item.id,
+            item.doctorName,
+            item.branchName,
+            item.diagnosis || '',
+            item.clinicalNotes || '',
+            item.cancellationReason || '',
+            medsText,
+            item.status,
+            item.dateKey,
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (b.dateKey !== a.dateKey) return b.dateKey.localeCompare(a.dateKey);
+        return (b.hour ?? -1) - (a.hour ?? -1);
+      });
+
+    const uniqueKeys = new Set<string>();
+    let completedCount = 0;
+    let withRxCount = 0;
+
+    for (const r of rows) {
+      const key = r.patientId || `${r.patientName.toLowerCase()}-${r.phone}`;
+      if (key) uniqueKeys.add(key);
+      if (r.isCompleted) completedCount += 1;
+      if ((r.medications || []).length > 0) withRxCount += 1;
+    }
+
+    return {
+      rows,
+      totalConsultations: rows.length,
+      uniquePatients: uniqueKeys.size,
+      completedCount,
+      withRxCount,
+    };
+  }, [
+    activeBranches,
+    activeDoctors,
+    allScopedWithCancelled,
+    periodAllWithCancelled,
+    selectedBranchId,
+    branchName,
+    patientFromDate,
+    patientToDate,
+    patientSearch,
+  ]);
+
+  const pagedPatientRecords = useMemo(
+    () => getPaginatedSlice(patientRecordsData.rows, patientRecordsPage, 5),
+    [patientRecordsData.rows, patientRecordsPage]
+  );
+
+  const getPatientHistoryForRecord = useCallback(
+    (record: NormalizedAppointment) => {
+      const branchNameLookup = new Map<string, string>();
+      for (const b of activeBranches) branchNameLookup.set(b.id, b.name);
+      const doctorNameLookup = new Map<string, string>();
+      for (const d of activeDoctors) doctorNameLookup.set(d.id, d.name);
+
+      const targetId = record.patientId;
+      const targetPhone = record.phone;
+      const targetName = record.patientName.toLowerCase();
+
+      return allScopedWithCancelled
+        .filter((a) => {
+          if (targetId && a.patientId) return a.patientId === targetId;
+          if (targetPhone && a.phone) return a.phone === targetPhone;
+          return a.patientName.toLowerCase() === targetName;
+        })
+        .map((a) => ({
+          ...a,
+          branchName: branchNameLookup.get(a.branchId) || branchName || 'Main Branch',
+          doctorName: doctorNameLookup.get(a.doctorId) || 'Assigned Doctor',
+        }))
+        .sort((a, b) => {
+          if (b.dateKey !== a.dateKey) return b.dateKey.localeCompare(a.dateKey);
+          return (b.hour ?? -1) - (a.hour ?? -1);
+        });
+    },
+    [allScopedWithCancelled, activeBranches, activeDoctors, branchName]
+  );
+
+  const selectedPatientHistory = useMemo(() => {
+    if (!selectedPatientRecord) return [];
+    return getPatientHistoryForRecord(selectedPatientRecord);
+  }, [selectedPatientRecord, getPatientHistoryForRecord]);
+
+  const exportConsultationsToExcel = async (
+    rowsToExport: Array<NormalizedAppointment & { branchName: string; doctorName: string }>,
+    sheetName: string,
+    fileName: string
+  ) => {
+    if (rowsToExport.length === 0 || isExportingExcel) return;
+    setIsExportingExcel(true);
+    try {
+      const XLSX = await import('xlsx');
+      const exportRows = rowsToExport.map((r, idx) => ({
+        '#': idx + 1,
+        Date: r.dateKey,
+        Time: r.hour !== null ? `${String(r.hour).padStart(2, '0')}:00` : '—',
+        'Patient Name': r.patientName || 'Walk-in Patient',
+        Phone: r.phone || '—',
+        Age: r.patientAge ?? '—',
+        Gender: r.patientGender || '—',
+        Branch: r.branchName,
+        Doctor: r.doctorName,
+        Channel: r.channel === 'whatsapp' ? 'WhatsApp' : 'Walk-in',
+        Status: r.isNoShow && !r.isCancelled ? 'No-Show' : r.status,
+        'Duration (mins)': r.durationMins ?? '—',
+        Diagnosis: r.diagnosis || '—',
+        'Clinical Notes': r.clinicalNotes || '—',
+        'Prescribed Medicines': (r.medications || []).length > 0 ? (r.medications || []).join(', ') : '—',
+        'Cancellation Reason': r.cancellationReason || '—',
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      XLSX.writeFile(wb, fileName);
+    } catch (err) {
+      console.error('Excel export failed:', err);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
+  const handleExportPatientExcel = async () => {
+    await exportConsultationsToExcel(
+      patientRecordsData.rows,
+      'Patient Consultations',
+      `patient-consultations-${todayIST}.xlsx`
+    );
+  };
+
+  const handleExportSinglePatientExcel = async (record: NormalizedAppointment) => {
+    const history = getPatientHistoryForRecord(record);
+    const safeName = (record.patientName || 'patient').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    await exportConsultationsToExcel(
+      history,
+      'Patient History',
+      `${safeName}-history-${todayIST}.xlsx`
+    );
+  };
+
+  const handleExportPatientPdf = () => {
+    if (patientRecordsData.rows.length === 0 || typeof window === 'undefined') return;
+    const printWin = window.open('', '_blank', 'width=1120,height=780');
+    if (!printWin) return;
+
+    const escapeHtml = (val: string) =>
+      val
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const rowsHtml = patientRecordsData.rows
+      .map((r, idx) => {
+        const statusLabel = r.isNoShow && !r.isCancelled ? 'No-Show' : r.status;
+        const medsText = (r.medications || []).length > 0 ? (r.medications || []).join(', ') : '—';
+        const ageGender = [r.patientAge ? `${r.patientAge}y` : '', r.patientGender || ''].filter(Boolean).join(' / ') || '—';
+        return `<tr>
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(r.dateKey)}${r.hour !== null ? ` ${String(r.hour).padStart(2, '0')}:00` : ''}</td>
+          <td><strong>${escapeHtml(r.patientName || 'Walk-in Patient')}</strong><br/><span class="sub">${escapeHtml(r.phone || '—')} • ${escapeHtml(ageGender)}</span></td>
+          <td>${escapeHtml(r.doctorName)}<br/><span class="sub">${escapeHtml(r.branchName)}</span></td>
+          <td>${escapeHtml(r.channel === 'whatsapp' ? 'WhatsApp' : 'Walk-in')}</td>
+          <td>${escapeHtml(statusLabel)}</td>
+          <td>${escapeHtml(r.diagnosis || '—')}${r.clinicalNotes ? `<br/><span class="sub">${escapeHtml(r.clinicalNotes.slice(0, 90))}</span>` : ''}</td>
+          <td>${escapeHtml(medsText)}</td>
+          <td>${r.durationMins !== null ? `${r.durationMins} min` : '—'}</td>
+        </tr>`;
+      })
+      .join('');
+
+    const rangeText =
+      patientFromDate || patientToDate
+        ? `${patientFromDate || 'Start'} to ${patientToDate || 'Today'}`
+        : periodSubtitle;
+
+    printWin.document.write(`<!doctype html>
+      <html>
+        <head>
+          <title>Patient & Consultation Report (${escapeHtml(todayIST)})</title>
+          <style>
+            @page { size: landscape; margin: 12mm; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #16191E; margin: 0; padding: 16px; }
+            .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #E2E8F0; padding-bottom: 10px; margin-bottom: 14px; }
+            .hdr h1 { margin: 0; font-size: 18px; }
+            .hdr p { margin: 4px 0 0; font-size: 11px; color: #64748B; }
+            .meta { text-align: right; font-size: 11px; color: #475569; }
+            table { width: 100%; border-collapse: collapse; font-size: 11px; }
+            th { background: #F8FAFC; color: #475569; text-align: left; padding: 7px 8px; border-bottom: 1px solid #CBD5E1; font-size: 10px; text-transform: uppercase; }
+            td { padding: 7px 8px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
+            .sub { color: #64748B; font-size: 10px; }
+          </style>
+        </head>
+        <body>
+          <div class="hdr">
+            <div>
+              <h1>Patient & Consultation Report</h1>
+              <p>Clinic: ${escapeHtml(branchName || 'All Branches')} • Period: ${escapeHtml(rangeText)}${patientSearch ? ` • Search: "${escapeHtml(patientSearch)}"` : ''}</p>
+            </div>
+            <div class="meta">
+              <div>Generated: ${escapeHtml(todayIST)}</div>
+              <div>Patients: ${patientRecordsData.uniquePatients} • Consultations: ${patientRecordsData.totalConsultations}</div>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Date</th>
+                <th>Patient</th>
+                <th>Doctor & Branch</th>
+                <th>Channel</th>
+                <th>Status</th>
+                <th>Diagnosis & Notes</th>
+                <th>Medicines</th>
+                <th>Duration</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          <script>window.onload = function() { window.print(); };</script>
+        </body>
+      </html>`);
+    printWin.document.close();
+  };
+
+  const handlePrintSinglePatient = (record: NormalizedAppointment) => {
+    if (typeof window === 'undefined') return;
+    const history = getPatientHistoryForRecord(record);
+    const printWin = window.open('', '_blank', 'width=960,height=780');
+    if (!printWin) return;
+
+    const escapeHtml = (val: string) =>
+      val
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const completedVisits = history.filter((v) => v.isCompleted).length;
+    const cancelledVisits = history.filter((v) => v.isCancelled).length;
+    const ageGender =
+      [record.patientAge ? `${record.patientAge} yrs` : '', record.patientGender || ''].filter(Boolean).join(' • ') ||
+      '—';
+
+    const visitsHtml = history
+      .map((v, idx) => {
+        const statusLabel = v.isNoShow && !v.isCancelled ? 'No-Show' : v.status;
+        const medsText = (v.medications || []).length > 0 ? (v.medications || []).join(', ') : '—';
+        return `<tr>
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(v.dateKey)}${v.hour !== null ? `<br/><span class="sub">${String(v.hour).padStart(2, '0')}:00</span>` : ''}</td>
+          <td><strong>${escapeHtml(v.doctorName)}</strong><br/><span class="sub">${escapeHtml(v.branchName)}</span></td>
+          <td>${escapeHtml(v.channel === 'whatsapp' ? 'WhatsApp' : 'Walk-in')}<br/><span class="sub">${escapeHtml(statusLabel)}</span></td>
+          <td>${escapeHtml(v.diagnosis || '—')}${v.clinicalNotes ? `<br/><span class="sub">${escapeHtml(v.clinicalNotes)}</span>` : ''}${v.cancellationReason ? `<br/><span class="sub" style="color:#E11D48">Cancelled: ${escapeHtml(v.cancellationReason)}</span>` : ''}</td>
+          <td>${escapeHtml(medsText)}</td>
+          <td>${v.durationMins !== null ? `${v.durationMins} min` : '—'}</td>
+        </tr>`;
+      })
+      .join('');
+
+    printWin.document.write(`<!doctype html>
+      <html>
+        <head>
+          <title>${escapeHtml(record.patientName || 'Patient')} - Overall Consultation Summary</title>
+          <style>
+            @page { size: portrait; margin: 14mm; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #16191E; margin: 0; padding: 16px; }
+            .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #E2E8F0; padding-bottom: 10px; margin-bottom: 14px; }
+            .hdr h1 { margin: 0; font-size: 18px; }
+            .hdr p { margin: 4px 0 0; font-size: 11px; color: #64748B; }
+            .card { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 12px; }
+            .card strong { display: block; font-size: 14px; margin-bottom: 3px; }
+            .stats { display: flex; gap: 18px; font-size: 11px; color: #475569; align-items: center; }
+            .stats span strong { font-size: 14px; color: #16191E; }
+            table { width: 100%; border-collapse: collapse; font-size: 11px; }
+            th { background: #F8FAFC; color: #475569; text-align: left; padding: 7px 8px; border-bottom: 1px solid #CBD5E1; font-size: 10px; text-transform: uppercase; }
+            td { padding: 7px 8px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
+            .sub { color: #64748B; font-size: 10px; }
+          </style>
+        </head>
+        <body>
+          <div class="hdr">
+            <div>
+              <h1>Patient Overall Consultation Summary</h1>
+              <p>Clinic: ${escapeHtml(branchName || 'All Branches')}</p>
+            </div>
+            <div style="font-size:11px;color:#475569;">Generated: ${escapeHtml(todayIST)}</div>
+          </div>
+          <div class="card">
+            <div>
+              <strong>${escapeHtml(record.patientName || 'Walk-in Patient')}</strong>
+              <span class="sub">Phone: ${escapeHtml(record.phone || '—')} • ${escapeHtml(ageGender)}</span>
+            </div>
+            <div class="stats">
+              <span><strong>${history.length}</strong>Total Visits</span>
+              <span><strong>${completedVisits}</strong>Completed</span>
+              <span><strong>${cancelledVisits}</strong>Cancelled</span>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Date</th>
+                <th>Doctor & Branch</th>
+                <th>Channel & Status</th>
+                <th>Diagnosis & Notes</th>
+                <th>Prescribed Medicines</th>
+                <th>Duration</th>
+              </tr>
+            </thead>
+            <tbody>${visitsHtml}</tbody>
+          </table>
+          <script>window.onload = function() { window.print(); };</script>
+        </body>
+      </html>`);
+    printWin.document.close();
+  };
+
   const branchChartData: ChartConfiguration<'bar'>['data'] = useMemo(
     () => ({
       labels: branchComparisonRows.map((b) => b.name),
@@ -2375,8 +2804,8 @@ export function AnalyticsView({
           )}
         </div>
 
-        <div className="pt-5 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1 bg-slate-50 border border-[#ECEEF2] rounded-full p-1">
+        <div className="pt-5 border-t border-slate-100 flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
+          <div className="flex items-center gap-1 bg-slate-50 border border-[#ECEEF2] rounded-full p-1 overflow-x-auto w-fit max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {[
               { id: 'footfall' as const, label: 'Patient Visits' },
               { id: 'clinical' as const, label: 'Case Mix & Pharmacy' },
@@ -2390,7 +2819,7 @@ export function AnalyticsView({
                   type="button"
                   aria-pressed={isActive}
                   onClick={() => setActiveTab(tabItem.id)}
-                  className={`relative px-4 py-1.5 text-xs font-medium rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`relative px-3.5 py-1.5 text-xs font-medium rounded-full transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 ${
                     isActive ? 'text-white' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -2407,9 +2836,9 @@ export function AnalyticsView({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-3.5 py-1.5 text-xs text-slate-600">
-              <Building2 className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 flex-shrink-0">
+            <label className="flex items-center gap-1 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-2.5 py-1 text-[11px] text-slate-600">
+              <Building2 className="w-3 h-3 text-slate-400 flex-shrink-0" />
               <select
                 aria-label="Filter by branch"
                 value={selectedBranchId}
@@ -2417,7 +2846,7 @@ export function AnalyticsView({
                   setSelectedBranchId(e.target.value);
                   resetDoctorPages();
                 }}
-                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-1"
+                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-0.5 max-w-[120px] truncate"
               >
                 <option value="">All Branches</option>
                 {activeBranches.map((b) => (
@@ -2428,8 +2857,8 @@ export function AnalyticsView({
               </select>
             </label>
 
-            <label className="flex items-center gap-1.5 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-3.5 py-1.5 text-xs text-slate-600">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+            <label className="flex items-center gap-1 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-2.5 py-1 text-[11px] text-slate-600">
+              <Calendar className="w-3 h-3 text-slate-400 flex-shrink-0" />
               <select
                 aria-label="Filter by period"
                 value={String(selectedPeriod)}
@@ -2437,7 +2866,7 @@ export function AnalyticsView({
                   setSelectedPeriod(Number(e.target.value) as PeriodDays);
                   resetDoctorPages();
                 }}
-                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-1"
+                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-0.5 max-w-[110px]"
               >
                 {PERIOD_OPTIONS.map((p) => (
                   <option key={p.id} value={String(p.id)}>
@@ -2447,8 +2876,8 @@ export function AnalyticsView({
               </select>
             </label>
 
-            <label className="flex items-center gap-1.5 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-3.5 py-1.5 text-xs text-slate-600">
-              <Stethoscope className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+            <label className="flex items-center gap-1 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-2.5 py-1 text-[11px] text-slate-600">
+              <Stethoscope className="w-3 h-3 text-slate-400 flex-shrink-0" />
               <select
                 aria-label="Filter by doctor"
                 value={selectedDoctorId}
@@ -2458,7 +2887,7 @@ export function AnalyticsView({
                   setOverviewDoctorId(nextDocId);
                   resetDoctorPages();
                 }}
-                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-1 max-w-[140px]"
+                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-0.5 max-w-[120px] truncate"
               >
                 <option value="">All Doctors</option>
                 {activeDoctors.map((d) => (
@@ -2856,6 +3285,178 @@ export function AnalyticsView({
                 </table>
               </div>
             </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-6 sm:p-7 border border-[#ECEEF2] shadow-2xs space-y-5">
+            <div>
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
+                Patient Records • {patientRecordsData.uniquePatients} Patients • {patientRecordsData.totalConsultations} Visits
+              </span>
+              <h3 className="mt-1 text-base font-semibold text-[#16191E]">
+                Patient &amp; Consultation Records
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Search patient visits and export reports.
+              </p>
+            </div>
+
+            <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+              <div className="flex-1 min-w-0 relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={patientSearch}
+                  onChange={(e) => {
+                    setPatientSearch(e.target.value);
+                    setPatientRecordsPage(1);
+                  }}
+                  placeholder="Search patient, phone, diagnosis, notes, medicine..."
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 text-[#16191E] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                />
+              </div>
+
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-shrink-0">
+                <input
+                  type="date"
+                  value={patientFromDate}
+                  onChange={(e) => {
+                    setPatientFromDate(e.target.value);
+                    setPatientRecordsPage(1);
+                  }}
+                  aria-label="From date"
+                  className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 text-[#16191E] focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                />
+                <input
+                  type="date"
+                  value={patientToDate}
+                  onChange={(e) => {
+                    setPatientToDate(e.target.value);
+                    setPatientRecordsPage(1);
+                  }}
+                  aria-label="To date"
+                  className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 text-[#16191E] focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                />
+                {(patientSearch || patientFromDate || patientToDate) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPatientSearch('');
+                      setPatientFromDate('');
+                      setPatientToDate('');
+                      setPatientRecordsPage(1);
+                    }}
+                    title="Reset patient filters"
+                    aria-label="Reset patient filters"
+                    className="p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-50 flex-shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleExportPatientExcel()}
+                  disabled={patientRecordsData.rows.length === 0 || isExportingExcel}
+                  title="Download Excel"
+                  aria-label="Download Excel"
+                  className="p-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer flex-shrink-0"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportPatientPdf}
+                  disabled={patientRecordsData.rows.length === 0}
+                  title="Download PDF"
+                  aria-label="Download PDF"
+                  className="p-2 rounded-xl border border-blue-200 bg-blue-50 text-[#2563EB] hover:bg-blue-100/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer flex-shrink-0"
+                >
+                  <FileText className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportPatientPdf}
+                  disabled={patientRecordsData.rows.length === 0}
+                  title="Print All"
+                  aria-label="Print All"
+                  className="p-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#2563EB] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer flex-shrink-0"
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {patientRecordsData.rows.length === 0 ? (
+              <div className="py-12 text-center bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                <Search className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                <p className="text-xs font-medium text-slate-600">No patient or consultation records match your filters.</p>
+                <p className="text-[11px] text-slate-400 mt-1">Try adjusting the search text, date range, status, or branch filter.</p>
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto border-y border-slate-200/80">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="py-2.5 pr-2 w-8">#</th>
+                        <th className="py-2.5 px-2">Date</th>
+                        <th className="py-2.5 px-2">Patient</th>
+                        <th className="py-2.5 px-2">Doctor &amp; Branch</th>
+                        <th className="py-2.5 pl-2 text-right">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {pagedPatientRecords.rows.map((r, idx) => (
+                          <tr key={r.id} className="hover:bg-slate-50/70 transition-colors align-top">
+                            <td className="py-3 pr-2 text-[11px] font-medium text-slate-400 tabular-nums">
+                              {String(pagedPatientRecords.startIndex + idx).padStart(2, '0')}
+                            </td>
+                            <td className="py-3 px-2 whitespace-nowrap tabular-nums">
+                              <span className="font-medium text-[#16191E] block">{r.dateKey}</span>
+                              <span className="text-[11px] text-slate-400">
+                                {r.hour !== null ? `${String(r.hour).padStart(2, '0')}:00` : '—'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-2 min-w-[160px]">
+                              <span className="font-medium text-[#16191E] block">
+                                {r.patientName || 'Walk-in Patient'}
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                {r.phone || 'No phone'}
+                                {r.patientAge ? ` • ${r.patientAge}y` : ''}
+                                {r.patientGender ? ` • ${r.patientGender}` : ''}
+                              </span>
+                            </td>
+                            <td className="py-3 px-2 min-w-[150px]">
+                              <span className="font-medium text-slate-700 block">{r.doctorName}</span>
+                              <span className="text-[11px] text-slate-400">{r.branchName}</span>
+                            </td>
+                            <td className="py-3 pl-2 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedPatientRecord(r)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-50 hover:text-[#2563EB] transition-colors cursor-pointer"
+                              >
+                                <Eye className="w-3 h-3" />
+                                <span>View</span>
+                              </button>
+                            </td>
+                          </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <DoctorTablePagination
+                  currentPage={pagedPatientRecords.currentPage}
+                  totalPages={pagedPatientRecords.totalPages}
+                  totalItems={patientRecordsData.rows.length}
+                  startIndex={pagedPatientRecords.startIndex}
+                  endIndex={pagedPatientRecords.endIndex}
+                  itemName="records"
+                  onPageChange={setPatientRecordsPage}
+                />
+              </>
+            )}
           </div>
         </>
       )}
@@ -3761,6 +4362,121 @@ export function AnalyticsView({
             </div>
           </div>
         </>
+      )}
+
+      {selectedPatientRecord && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setSelectedPatientRecord(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-[#ECEEF2] shadow-xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-200/80 flex items-start justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                  Patient Overall Profile &amp; Visit History
+                </span>
+                <h4 className="text-base font-semibold text-[#16191E] mt-0.5">
+                  {selectedPatientRecord.patientName || 'Walk-in Patient'}
+                </h4>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="w-3 h-3 text-slate-400" />
+                    {selectedPatientRecord.phone || 'No phone'}
+                  </span>
+                  {selectedPatientRecord.patientAge && <span>• {selectedPatientRecord.patientAge} yrs</span>}
+                  {selectedPatientRecord.patientGender && <span>• {selectedPatientRecord.patientGender}</span>}
+                  <span>• {selectedPatientHistory.length} total visits</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() => void handleExportSinglePatientExcel(selectedPatientRecord)}
+                  disabled={isExportingExcel}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100/70 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintSinglePatient(selectedPatientRecord)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-[11px] font-medium text-[#2563EB] hover:bg-blue-100/70 transition-colors cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintSinglePatient(selectedPatientRecord)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-50 hover:text-[#2563EB] transition-colors cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPatientRecord(null)}
+                  aria-label="Close patient details"
+                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-3">
+              {selectedPatientHistory.map((visit) => (
+                <div
+                  key={visit.id}
+                  className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 space-y-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-[#16191E] tabular-nums">
+                      {visit.dateKey}
+                      {visit.hour !== null ? ` • ${String(visit.hour).padStart(2, '0')}:00` : ''}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border border-slate-200 bg-white text-slate-600">
+                        {visit.channel === 'whatsapp' ? 'WhatsApp' : 'Walk-in'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border border-blue-200/70 bg-blue-50 text-[#2563EB]">
+                        {visit.isNoShow && !visit.isCancelled ? 'No-Show' : visit.status}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-slate-600">
+                    <span className="font-medium text-slate-800">{visit.doctorName}</span> • {visit.branchName}
+                    {visit.durationMins !== null ? ` • ${visit.durationMins} min` : ''}
+                  </div>
+                  {visit.diagnosis && (
+                    <div className="text-slate-700">
+                      <span className="font-medium">Diagnosis:</span> {visit.diagnosis}
+                    </div>
+                  )}
+                  {visit.clinicalNotes && (
+                    <div className="text-slate-600">
+                      <span className="font-medium text-slate-700">Clinical Notes:</span> {visit.clinicalNotes}
+                    </div>
+                  )}
+                  {visit.cancellationReason && (
+                    <div className="text-rose-600">
+                      <span className="font-medium">Cancellation Reason:</span> {visit.cancellationReason}
+                    </div>
+                  )}
+                  {(visit.medications || []).length > 0 && (
+                    <div className="text-slate-700">
+                      <span className="font-medium">Prescribed Medicines:</span> {(visit.medications || []).join(', ')}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </motion.section>
   );
