@@ -6,9 +6,10 @@ import { X, Check, AlertTriangle } from 'lucide-react';
 import { Patient } from '@/types';
 import { DbDoctor } from '@/types/database';
 import { getDoctors } from '@/lib/supabaseService';
+import { supabase } from '@/lib/supabaseClient';
 import { AVAILABLE_SLOTS } from '@/lib/constants';
 import { useClinic } from '@/context/ClinicContext';
-import { formatPatientToken } from '@/lib/utils';
+import { formatPatientToken, getTodayIST } from '@/lib/utils';
 import EcgActionLoader from '@/components/loading/EcgActionLoader';
 
 export type ReallocateStrategy =
@@ -52,13 +53,15 @@ export function RescheduleModal({
   const [delayMinutes, setDelayMinutes] = useState<number>(20);
   const [selectedSlotTime, setSelectedSlotTime] = useState<string>('');
   const [customPickerMode, setCustomPickerMode] = useState<'grid' | 'standard'>('grid');
-  const [customDate, setCustomDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [customDate, setCustomDate] = useState(() => getTodayIST());
   const [customTime, setCustomTime] = useState('10:00');
   const [fastTrackReadyPatient, setFastTrackReadyPatient] = useState<boolean>(true);
   const [readyPatientId, setReadyPatientId] = useState<string>('');
   const [cascadeDoctorDelay, setCascadeDoctorDelay] = useState<boolean>(true);
   const [doctorsList, setDoctorsList] = useState<DbDoctor[]>(propDoctors || []);
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>('');
+  const [liveAvailableSlots, setLiveAvailableSlots] = useState<{ time: string; isAvailable: boolean }[]>([]);
+  const [isLoadingSlots, setIsLoadingSlots] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -96,8 +99,111 @@ export function RescheduleModal({
     if (patient) {
       setSelectedSlotTime(patient.time || '10:00 AM');
       setSelectedDoctorId((patient as any).doctorId || '');
+      setCustomDate(patient.appointmentDate || getTodayIST());
     }
   }, [patient]);
+
+  // Load live available slots for the selected doctor and date
+  useEffect(() => {
+    if (!isOpen || !patient || strategy !== 'custom_slot') return;
+
+    const targetDocId = selectedDoctorId || (patient as any).doctorId || doctorsList[0]?.id || '';
+    const targetDate = customDate || getTodayIST();
+    const todayIST = getTodayIST();
+
+    const buildFallbackSlots = () => {
+      const nowISTStr = new Date().toLocaleTimeString('en-GB', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+      const [nowH, nowM] = nowISTStr.split(':').map(Number);
+      const nowMins = nowH * 60 + nowM;
+
+      const bookedTimes = new Set(
+        queue
+          .filter(
+            (q) =>
+              q.id !== patient.id &&
+              q.status !== 'Cancelled' &&
+              (!targetDocId || !q.doctorId || q.doctorId === targetDocId) &&
+              (!q.appointmentDate || q.appointmentDate === targetDate)
+          )
+          .map((q) => (q.time || '').trim().toUpperCase())
+      );
+
+      return AVAILABLE_SLOTS.map((s) => {
+        const match = s.time.match(/(\d+):(\d+)\s*(AM|PM)/i);
+        let slotMins = 0;
+        if (match) {
+          let h = parseInt(match[1], 10);
+          const m = parseInt(match[2], 10);
+          const mer = match[3].toUpperCase();
+          if (mer === 'PM' && h < 12) h += 12;
+          if (mer === 'AM' && h === 12) h = 0;
+          slotMins = h * 60 + m;
+        }
+        const isPast = targetDate === todayIST && slotMins <= nowMins;
+        const isBooked = bookedTimes.has(s.time.trim().toUpperCase());
+        return { time: s.time, isAvailable: !isPast && !isBooked };
+      }).filter((s) => s.isAvailable);
+    };
+
+    if (!targetDocId) {
+      const fallback = buildFallbackSlots();
+      setLiveAvailableSlots(fallback);
+      if (fallback.length > 0 && !fallback.some((s) => s.time === selectedSlotTime)) {
+        setSelectedSlotTime(fallback[0].time);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      setIsLoadingSlots(true);
+      try {
+        const { data, error } = await supabase.rpc('get_doctor_available_slots', {
+          p_doctor_id: targetDocId,
+          p_date: targetDate,
+        });
+        if (cancelled) return;
+        if (!error && data && Array.isArray(data.slots)) {
+          const openSlots = data.slots
+            .filter((s: any) => s.is_available !== false && !s.is_booked && !s.is_past)
+            .map((s: any) => ({
+              time: String(s.time_str || ''),
+              isAvailable: true,
+            }))
+            .filter((s: { time: string }) => s.time);
+          setLiveAvailableSlots(openSlots);
+          if (openSlots.length > 0 && !openSlots.some((s: { time: string }) => s.time === selectedSlotTime)) {
+            setSelectedSlotTime(openSlots[0].time);
+          }
+        } else {
+          const fallback = buildFallbackSlots();
+          setLiveAvailableSlots(fallback);
+          if (fallback.length > 0 && !fallback.some((s) => s.time === selectedSlotTime)) {
+            setSelectedSlotTime(fallback[0].time);
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          const fallback = buildFallbackSlots();
+          setLiveAvailableSlots(fallback);
+          if (fallback.length > 0 && !fallback.some((s) => s.time === selectedSlotTime)) {
+            setSelectedSlotTime(fallback[0].time);
+          }
+        }
+      } finally {
+        if (!cancelled) setIsLoadingSlots(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, patient, strategy, selectedDoctorId, customDate, doctorsList, queue]);
 
   if (!isOpen || !patient) return null;
 
@@ -151,7 +257,7 @@ export function RescheduleModal({
         patientId: patient.id,
         strategy,
         newSlotTime: targetNewTime,
-        newDate: strategy === 'custom_slot' && customPickerMode === 'standard' ? customDate : undefined,
+        newDate: strategy === 'custom_slot' ? customDate : undefined,
         reason: finalReason,
         swapWithPatientId:
           strategy === 'patient_late' && fastTrackReadyPatient ? readyPatientId : undefined,
@@ -397,9 +503,17 @@ export function RescheduleModal({
                       />
                     </div>
                   </div>
+                ) : isLoadingSlots ? (
+                  <div className="py-6 text-center text-xs text-[#8A909D] bg-[#F8F9FB] rounded-xl border border-[#ECEEF2]">
+                    Loading today&apos;s available slots...
+                  </div>
+                ) : liveAvailableSlots.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-[#8A909D] bg-[#F8F9FB] rounded-xl border border-[#ECEEF2]">
+                    No open slots remaining for this doctor on {customDate}. Switch to Date Picker to choose another day.
+                  </div>
                 ) : (
                   <div className="grid grid-cols-4 gap-1.5 max-h-40 overflow-y-auto p-1.5 bg-[#F8F9FB] rounded-xl border border-[#ECEEF2]">
-                    {AVAILABLE_SLOTS.map((slot) => {
+                    {liveAvailableSlots.map((slot) => {
                       const isSelected = selectedSlotTime === slot.time;
                       return (
                         <button

@@ -992,6 +992,9 @@ export async function fetchQueueFromDb(
           created_at,
           patient_number,
           display_id
+        ),
+        doctor:doctors (
+          full_name
         )
       `)
       .gte('scheduled_time', startIso)
@@ -1059,6 +1062,7 @@ export async function fetchQueueFromDb(
         cancellationReason: item.cancellation_reason || undefined,
         locationId: item.location_id || undefined,
         doctorId: item.doctor_id || undefined,
+        doctorName: item.doctor?.full_name || undefined,
       };
     });
 
@@ -1125,17 +1129,106 @@ export async function fetchPatientAppointmentsFromDb(params?: {
       p_clinic_id: effectiveClinicId || null,
     });
 
-    if (error) {
-      if (checkAndHandleEgressRestriction(error.message)) {
-        return getOfflineCachedQueue(effectiveLocationId);
+    // Direct query when fetching all doctors (or if RPC errors/omits other doctors)
+    let rawRows: any[] = [];
+    if (!error && Array.isArray(data) && params?.doctorId) {
+      rawRows = data;
+    } else {
+      let directQuery = supabase
+        .from('appointments')
+        .select(`
+          id,
+          patient_id,
+          doctor_id,
+          clinic_id,
+          location_id,
+          scheduled_time,
+          created_at,
+          status,
+          visit_type,
+          cancellation_reason,
+          queue_token_no,
+          priority,
+          patient:patients (
+            id,
+            full_name,
+            age,
+            gender,
+            phone_number
+          ),
+          doctor:doctors (
+            full_name
+          )
+        `)
+        .order('queue_token_no', { ascending: true })
+        .order('created_at', { ascending: true });
+
+      if (params?.date) {
+        directQuery = directQuery
+          .gte('scheduled_time', `${params.date}T00:00:00+05:30`)
+          .lte('scheduled_time', `${params.date}T23:59:59.999+05:30`);
       }
-      console.warn('Error calling get_patient_appointments:', error.message);
-      return [];
+      if (params?.doctorId) {
+        directQuery = directQuery.eq('doctor_id', params.doctorId);
+      }
+      if (effectiveLocationId) {
+        directQuery = directQuery.eq('location_id', effectiveLocationId);
+      }
+      if (effectiveClinicId) {
+        directQuery = directQuery.eq('clinic_id', effectiveClinicId);
+      }
+      if (params?.status && params.status !== 'All') {
+        directQuery = directQuery.eq('status', params.status);
+      }
+
+      const { data: directData, error: directErr } = await directQuery;
+      if (!directErr && Array.isArray(directData)) {
+        rawRows = directData.map((row: any) => {
+          const sched = row.scheduled_time ? new Date(row.scheduled_time) : null;
+          const slotStr = sched
+            ? sched.toLocaleTimeString('en-US', {
+                timeZone: 'Asia/Kolkata',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              })
+            : '10:00 AM';
+          const dateStr = sched
+            ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(sched)
+            : params?.date || '';
+          return {
+            appointment_id: row.id,
+            patient_id: row.patient_id,
+            patient_name: row.patient?.full_name || 'Patient',
+            age: row.patient?.age || 30,
+            gender: row.patient?.gender || 'Male',
+            phone_number: row.patient?.phone_number || null,
+            status: row.status,
+            slot_time: slotStr,
+            appointment_date: dateStr,
+            queue_token_no: row.queue_token_no,
+            priority: row.priority,
+            scheduled_time: row.scheduled_time,
+            visit_type: row.visit_type,
+            cancellation_reason: row.cancellation_reason,
+            location_id: row.location_id,
+            clinic_id: row.clinic_id,
+            doctor_id: row.doctor_id,
+            doctor_name: row.doctor?.full_name || null,
+          };
+        });
+      } else if (!error && Array.isArray(data)) {
+        rawRows = data;
+      } else if (error) {
+        if (checkAndHandleEgressRestriction(error.message)) {
+          return getOfflineCachedQueue(effectiveLocationId);
+        }
+        console.warn('Error calling get_patient_appointments:', error.message);
+        return [];
+      }
     }
 
-    if (!data || !Array.isArray(data)) return [];
-
-    const scopedData = data.filter(
+    const scopedData = rawRows.filter(
       (item: any) =>
         (!effectiveLocationId || item.location_id === effectiveLocationId) &&
         (!effectiveClinicId || item.clinic_id === effectiveClinicId) &&
@@ -1682,15 +1775,45 @@ export async function rescheduleAppointmentAdvancedDb(
     const { data, error } = await supabase.rpc('reschedule_appointment_advanced', {
       p_appointment_id: params.appointmentId,
       p_mode: dbMode,
-      p_delay_minutes: params.delayMinutes ?? null,
-      p_new_time: params.newTimeIso ?? null,
-      p_fill_patient_id: params.fillPatientId ?? null,
-      p_shift_all_remaining: params.shiftAllRemaining !== undefined ? params.shiftAllRemaining : true,
-      p_notes: params.notes || null,
+      p_new_doctor_id: params.newDoctorId || null,
+      p_delay_minutes: params.delayMinutes ?? 15,
+      p_swap_waiting_appointment_id: params.fillPatientId ?? null,
+      p_shift_all_waiting: params.shiftAllRemaining !== undefined ? params.shiftAllRemaining : true,
+      p_new_scheduled_time: params.newTimeIso ?? null,
+      p_reason: params.notes || null,
     });
 
     if (error) {
       console.warn('RPC reschedule_appointment_advanced error:', error);
+      // Direct fallback update if RPC is missing or signature differs
+      if (params.newTimeIso || params.newDoctorId) {
+        const directUpdates: Record<string, any> = { updated_at: new Date().toISOString() };
+        if (params.newTimeIso) directUpdates.scheduled_time = params.newTimeIso;
+        if (params.newDoctorId) directUpdates.doctor_id = params.newDoctorId;
+        if (dbMode === 'Emergency') directUpdates.priority = 'Urgent';
+
+        const { error: fallbackErr } = await supabase
+          .from('appointments')
+          .update(directUpdates)
+          .eq('id', params.appointmentId);
+
+        if (!fallbackErr) {
+          return {
+            success: true,
+            message: 'Appointment rescheduled successfully!',
+            new_slot: params.newTimeIso
+              ? new Date(params.newTimeIso).toLocaleTimeString('en-US', {
+                  timeZone: 'Asia/Kolkata',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: true,
+                })
+              : undefined,
+            new_time: params.newTimeIso || undefined,
+          };
+        }
+        return { success: false, error: fallbackErr.message };
+      }
       return { success: false, error: error.message };
     }
 

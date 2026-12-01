@@ -541,24 +541,6 @@ export function PatientSlotBookingPortal({
               )}
             </div>
 
-            {/* Dedicated Branch Link */}
-            {confirmation.booking_url && (
-              <div className="flex items-center justify-between gap-2 p-3 bg-blue-50/60 border border-blue-100 rounded-xl text-xs">
-                <div className="min-w-0 flex-1 truncate">
-                  <span className="text-[10px] text-blue-700 font-bold block uppercase tracking-wider">Branch Portal Link</span>
-                  <span className="font-mono text-[11px] text-blue-900 truncate block">{confirmation.booking_url}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyBookingUrl}
-                  className="px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-blue-700 font-bold text-xs shadow-2xs hover:bg-blue-50 transition cursor-pointer flex items-center gap-1.5 flex-shrink-0"
-                >
-                  {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedLink ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-            )}
-
             {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-3 pt-2">
               <button
