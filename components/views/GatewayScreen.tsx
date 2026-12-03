@@ -877,7 +877,7 @@ export function GatewayScreen({
         </section>
 
         {/* ============================================================== */}
-        {/* RIGHT: HEALTHSYNC CLINIC -> (BRANCH) -> PIN FLOW               */}
+        {/* RIGHT: HEALTHSYNC CLINIC             */}
         {/* ============================================================== */}
         <section className="gw-form-pane">
           <div className="gw-form-col">
