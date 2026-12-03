@@ -881,11 +881,12 @@ export function GatewayScreen({
         {/* ============================================================== */}
         <section className="gw-form-pane">
           <div className="gw-form-col">
-            {/* HealthSync Blue Wordmark with Heart Icon */}
+            {/* HealthSync Blue Wordmark with Logo */}
             <div ref={brandRef} className="gw-brand">
-              <HeartPulse
-                className="gw-brand-heart"
-                aria-hidden="true"
+              <img
+                src="/images/healthsync-logo.png"
+                alt="HealthSync Logo"
+                className="w-15 h-15 sm:w-15 sm:h-15 object-contain flex-shrink-0"
               />
               <span>HealthSync</span>
             </div>

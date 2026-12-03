@@ -688,8 +688,8 @@ export function SlotBookingView({
                     <img src={config.logo_url} alt={config.clinic_name || 'Clinic Logo'} className="w-full h-full object-contain" />
                   </div>
                 ) : (
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-[#2563EB] flex-shrink-0">
-                    <HeartPulse className="w-4 h-4 stroke-[2.2]" />
+                  <div className="w-8 h-8 rounded-lg bg-white border border-blue-100 p-1 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                    <img src="/images/healthsync-logo.png" alt="HealthSync Logo" className="w-full h-full object-contain" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
@@ -1276,8 +1276,8 @@ export function SlotBookingView({
                 />
               </div>
             ) : (
-              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#2563EB] shadow-2xs flex-shrink-0">
-                <HeartPulse className="w-5 h-5 stroke-[2.2]" />
+              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-white border border-blue-100 p-1 flex items-center justify-center shadow-2xs flex-shrink-0 overflow-hidden">
+                <img src="/images/healthsync-logo.png" alt="HealthSync Logo" className="w-full h-full object-contain" />
               </div>
             )}
             <div className="min-w-0">

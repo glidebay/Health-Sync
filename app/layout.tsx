@@ -23,7 +23,8 @@ export const metadata: Metadata = {
   title: 'HealthSync CLMS • A Product of Glidebay',
   description: 'Next-generation clinic logistics & management system with live patient triage, pharmacy stock sync, and digital Rx charting.',
   icons: {
-    icon: '/favicon.ico',
+    icon: '/images/healthsync-logo.png',
+    apple: '/images/healthsync-logo.png',
   },
 };
 
