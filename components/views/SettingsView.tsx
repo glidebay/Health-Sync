@@ -24,6 +24,7 @@ import {
   Check,
   MapPin,
   FileText,
+  CalendarDays,
 } from 'lucide-react';
 import { useClinic } from '@/context/ClinicContext';
 import EcgActionLoader from '@/components/loading/EcgActionLoader';
@@ -36,6 +37,7 @@ import { AnimatedCounter } from '@/components/common/AnimatedCounter';
 import { staggerContainer, fadeScale } from '@/lib/constants';
 import { PrescriptionTemplateCalibrator } from '@/components/settings/PrescriptionTemplateCalibrator';
 import { BranchLocationManager } from '@/components/settings/BranchLocationManager';
+import { DoctorScheduleHolidayManager } from '@/components/settings/DoctorScheduleHolidayManager';
 import { DbClinicLocation } from '@/types/database';
 import {
   fetchUnifiedClinicSettings,
@@ -69,6 +71,7 @@ const CATEGORIES: CategoryConfig[] = [
   { id: 'Custom Prescription', label: 'Custom Prescription', icon: FileText },
   { id: 'Multi-Branch & Locations', label: 'Branches & Locations', icon: MapPin },
   { id: 'Doctor & Quota Controls', label: 'Doctor & Quotas', icon: UserCog },
+  { id: 'Shifts & Holidays', label: 'Shifts & Holidays', icon: CalendarDays },
   { id: 'Queue & Patient Logistics', label: 'Queue Logistics', icon: UsersRound },
   { id: 'WhatsApp & Communication Automation', label: 'WhatsApp & Comms', icon: MessageSquare },
   { id: 'Pharmacy & Inventory Safeguards', label: 'Pharmacy Safeguards', icon: ShieldCheck },
@@ -909,6 +912,17 @@ export function SettingsView({
           </AnimatePresence>
         </div>
       ) : null}
+
+      {activeCategory === 'Shifts & Holidays' && !searchQuery && (
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          className="pt-2"
+        >
+          <DoctorScheduleHolidayManager />
+        </motion.div>
+      )}
 
       {activeCategory === 'Custom Prescription' && (
         <motion.div

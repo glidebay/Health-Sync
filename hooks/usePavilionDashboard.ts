@@ -78,24 +78,16 @@ export function usePavilionDashboard({
 
     void runFetch();
 
-    // Event-driven Realtime subscription: updates automatically on DB mutations
+    // Pure event-driven Realtime subscription: zero background polling
     const unsubscribe = subscribeToClinicUpdates(() => {
       void runFetch();
     });
 
-    let timer: ReturnType<typeof setInterval> | null = null;
-    if (pollInterval > 0) {
-      timer = setInterval(() => {
-        void runFetch();
-      }, pollInterval);
-    }
-
     return () => {
       isMounted = false;
       unsubscribe();
-      if (timer) clearInterval(timer);
     };
-  }, [locationId, clinicId, doctorId, loggedDoctorId, pollInterval]);
+  }, [locationId, clinicId, doctorId, loggedDoctorId]);
 
   const scope: DashboardScope | null = data?.scope || null;
   const isAdmin = Boolean(scope?.is_admin);

@@ -119,22 +119,15 @@ export function QueueList({
   useEffect(() => {
     loadData();
 
-    const handleSync = () => {
-      loadData(true);
-    };
-
-    document.addEventListener('visibilitychange', handleSync);
-    window.addEventListener('focus', handleSync);
-
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const debouncedLoad = () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         loadData(true);
-      }, 300);
+      }, 400);
     };
 
-    // Supabase Realtime WebSocket subscription (instant updates on queue list)
+    // Pure Supabase Realtime WebSocket subscription (zero polling, zero redundant focus egress)
     const channel = supabase
       .channel('realtime-queue-list-date')
       .on(
@@ -148,8 +141,6 @@ export function QueueList({
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
-      document.removeEventListener('visibilitychange', handleSync);
-      window.removeEventListener('focus', handleSync);
       supabase.removeChannel(channel);
     };
   }, [loadData]);

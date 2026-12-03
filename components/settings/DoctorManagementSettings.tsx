@@ -153,6 +153,7 @@ export function DoctorManagementSettings({
   const [formRegNo, setFormRegNo] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [formQuota, setFormQuota] = useState(30);
+  const [formFee, setFormFee] = useState(300);
   const [formPin, setFormPin] = useState('');
   const [formIsAdmin, setFormIsAdmin] = useState(false);
   const [formLocationId, setFormLocationId] = useState<string>('');
@@ -202,6 +203,7 @@ export function DoctorManagementSettings({
     setFormRegNo(`KMC-${Math.floor(10000 + Math.random() * 90000)}`);
     setFormPhone('+91 ');
     setFormQuota(30);
+    setFormFee(300);
     setFormPin('1234');
     setFormIsAdmin(false);
     setFormLocationId(!isAdminUser && lockedLocationId ? lockedLocationId : '');
@@ -222,6 +224,7 @@ export function DoctorManagementSettings({
     setFormRegNo(doc.reg_no || '');
     setFormPhone((doc as any).phone || '+91 ');
     setFormQuota(doc.daily_quota || 30);
+    setFormFee(Number(doc.consultation_fee) || 0);
     setFormPin(''); // blank means keep existing PIN
     setFormIsAdmin(Boolean(doc.is_admin_doctor));
     setFormLocationId(doc.location_id || (doc.assigned_branch_ids && doc.assigned_branch_ids[0]) || '');
@@ -257,6 +260,7 @@ export function DoctorManagementSettings({
         reg_no: formRegNo.trim() || 'KMC-PENDING',
         phone: formPhone.trim() || undefined,
         daily_quota: Number(formQuota) || 30,
+        consultation_fee: Number(formFee) || 0,
         pin_code: formPin.trim() || undefined,
         is_admin_doctor: isAdminUser ? formIsAdmin : false,
         is_active: true,
@@ -424,10 +428,16 @@ export function DoctorManagementSettings({
                   </div>
 
                   {/* Credentials / Details */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs p-3.5 bg-slate-50/70 rounded-xl border border-[#ECEEF2] text-slate-600">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs p-3.5 bg-slate-50/70 rounded-xl border border-[#ECEEF2] text-slate-600">
                     <div>
                       <span className="text-[11px] text-slate-400 block mb-0.5">Reg. No</span>
                       <span className="font-medium text-slate-800 truncate block">{doc.reg_no || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-400 block mb-0.5">Consult Fee</span>
+                      <span className="font-medium text-slate-800 tabular-nums">
+                        ₹{doc.consultation_fee ?? 0}
+                      </span>
                     </div>
                     <div>
                       <span className="text-[11px] text-slate-400 block mb-0.5">Daily Quota</span>
@@ -604,10 +614,25 @@ export function DoctorManagementSettings({
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                      Daily Patient Quota (1-200)
+                      Consultation Fee (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50000}
+                      value={formFee}
+                      onChange={(e) => setFormFee(parseInt(e.target.value, 10) || 0)}
+                      placeholder="e.g. 300"
+                      className="w-full px-3.5 py-2.5 text-xs bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl focus:border-blue-500 focus:outline-hidden transition"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                      Daily Quota (1-200)
                     </label>
                     <input
                       type="number"
@@ -621,14 +646,14 @@ export function DoctorManagementSettings({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                      Chamber PIN (4-Digits) {editingDoctor ? '(Leave blank to keep)' : '*'}
+                      Chamber PIN {editingDoctor ? '(Optional)' : '*'}
                     </label>
                     <input
                       type="password"
                       maxLength={6}
                       value={formPin}
                       onChange={(e) => setFormPin(e.target.value)}
-                      placeholder={editingDoctor ? '•••• (Unchanged)' : 'e.g. 1234'}
+                      placeholder={editingDoctor ? '••••' : 'e.g. 1234'}
                       className="w-full px-3.5 py-2.5 text-xs bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl focus:border-blue-500 focus:outline-hidden tracking-wider transition"
                     />
                   </div>
