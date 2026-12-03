@@ -53,7 +53,8 @@ export const DEFAULT_WEEKLY_SCHEDULE: DaySchedule[] = [
     isEnabled: true,
     shifts: [
       { id: 'mon-1', name: 'Morning OPD', startTime: '09:00', endTime: '13:00', slotDurationMins: 15, bufferMins: 5 },
-      { id: 'mon-2', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'mon-2', name: 'Afternoon OPD', startTime: '14:00', endTime: '16:30', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'mon-3', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
     ],
   },
   {
@@ -62,7 +63,8 @@ export const DEFAULT_WEEKLY_SCHEDULE: DaySchedule[] = [
     isEnabled: true,
     shifts: [
       { id: 'tue-1', name: 'Morning OPD', startTime: '09:00', endTime: '13:00', slotDurationMins: 15, bufferMins: 5 },
-      { id: 'tue-2', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'tue-2', name: 'Afternoon OPD', startTime: '14:00', endTime: '16:30', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'tue-3', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
     ],
   },
   {
@@ -71,7 +73,8 @@ export const DEFAULT_WEEKLY_SCHEDULE: DaySchedule[] = [
     isEnabled: true,
     shifts: [
       { id: 'wed-1', name: 'Morning OPD', startTime: '09:00', endTime: '13:00', slotDurationMins: 15, bufferMins: 5 },
-      { id: 'wed-2', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'wed-2', name: 'Afternoon OPD', startTime: '14:00', endTime: '16:30', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'wed-3', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
     ],
   },
   {
@@ -80,7 +83,8 @@ export const DEFAULT_WEEKLY_SCHEDULE: DaySchedule[] = [
     isEnabled: true,
     shifts: [
       { id: 'thu-1', name: 'Morning OPD', startTime: '09:00', endTime: '13:00', slotDurationMins: 15, bufferMins: 5 },
-      { id: 'thu-2', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'thu-2', name: 'Afternoon OPD', startTime: '14:00', endTime: '16:30', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'thu-3', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
     ],
   },
   {
@@ -89,7 +93,8 @@ export const DEFAULT_WEEKLY_SCHEDULE: DaySchedule[] = [
     isEnabled: true,
     shifts: [
       { id: 'fri-1', name: 'Morning OPD', startTime: '09:00', endTime: '13:00', slotDurationMins: 15, bufferMins: 5 },
-      { id: 'fri-2', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'fri-2', name: 'Afternoon OPD', startTime: '14:00', endTime: '16:30', slotDurationMins: 15, bufferMins: 5 },
+      { id: 'fri-3', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00', slotDurationMins: 15, bufferMins: 5 },
     ],
   },
   {
@@ -241,6 +246,39 @@ export async function saveWeeklyShifts(schedule: DaySchedule[]): Promise<{ succe
       { onConflict: 'key' }
     );
 
+    // Sync to public.doctor_schedules so get_doctor_available_slots uses live hours & buffer_mins
+    try {
+      const activeClinicId =
+        typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_clinic_id') : null;
+      let docQuery = supabase.from('doctors').select('id').neq('is_deleted', true);
+      if (activeClinicId) docQuery = docQuery.eq('clinic_id', activeClinicId);
+      const { data: docs } = await docQuery;
+
+      if (docs && docs.length > 0) {
+        const rows: any[] = [];
+        for (const doc of docs) {
+          for (const day of schedule) {
+            const dow = day.dayOfWeek === 7 ? 0 : day.dayOfWeek;
+            const firstShift = day.shifts?.[0];
+            const lastShift = day.shifts?.[day.shifts.length - 1];
+            rows.push({
+              doctor_id: doc.id,
+              day_of_week: dow,
+              start_time: firstShift?.startTime ? `${firstShift.startTime}:00` : '09:00:00',
+              end_time: lastShift?.endTime ? `${lastShift.endTime}:00` : '17:00:00',
+              slot_duration_mins: firstShift?.slotDurationMins || 15,
+              buffer_mins: firstShift?.bufferMins ?? 0,
+              is_active: Boolean(day.isEnabled && day.shifts && day.shifts.length > 0),
+              updated_at: new Date().toISOString(),
+            });
+          }
+        }
+        await supabase.from('doctor_schedules').upsert(rows, { onConflict: 'doctor_id,day_of_week' });
+      }
+    } catch (syncErr) {
+      console.warn('doctor_schedules sync warning:', syncErr);
+    }
+
     return { success: true };
   } catch (err: any) {
     console.warn('saveWeeklyShifts error:', err);
@@ -302,6 +340,34 @@ export async function saveClinicHolidays(holidays: ClinicHoliday[]): Promise<{ s
       { onConflict: 'key' }
     );
 
+    // Sync full-day holidays to daily_schedules for active clinic doctors
+    try {
+      const activeClinicId =
+        typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_clinic_id') : null;
+      let docQuery = supabase.from('doctors').select('id').neq('is_deleted', true);
+      if (activeClinicId) docQuery = docQuery.eq('clinic_id', activeClinicId);
+      const { data: docs } = await docQuery;
+
+      if (docs && docs.length > 0 && holidays.length > 0) {
+        const rows = docs.flatMap((doc) =>
+          holidays
+            .filter((h) => h.type === 'full-day')
+            .map((h) => ({
+              doctor_id: doc.id,
+              date: h.date,
+              is_holiday: true,
+              reason: h.name,
+              updated_at: new Date().toISOString(),
+            }))
+        );
+        if (rows.length > 0) {
+          await supabase.from('daily_schedules').upsert(rows, { onConflict: 'doctor_id,date' });
+        }
+      }
+    } catch (syncErr) {
+      console.warn('daily_schedules holiday sync warning:', syncErr);
+    }
+
     return { success: true };
   } catch (err: any) {
     console.warn('saveClinicHolidays error:', err);
@@ -362,6 +428,23 @@ export async function saveQuotaOverrides(overrides: QuotaOverride[]): Promise<{ 
       },
       { onConflict: 'key' }
     );
+
+    // Sync date-specific quota overrides to daily_schedules
+    try {
+      if (overrides.length > 0) {
+        const rows = overrides.map((o) => ({
+          doctor_id: o.doctorId,
+          date: o.date,
+          is_holiday: false,
+          quota_override: o.customQuota,
+          reason: o.reason || null,
+          updated_at: new Date().toISOString(),
+        }));
+        await supabase.from('daily_schedules').upsert(rows, { onConflict: 'doctor_id,date' });
+      }
+    } catch (syncErr) {
+      console.warn('daily_schedules override sync warning:', syncErr);
+    }
 
     return { success: true };
   } catch (err: any) {
