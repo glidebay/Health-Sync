@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CalendarDays,
@@ -14,6 +14,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   SlidersHorizontal,
   Sun,
   Moon,
@@ -81,6 +82,12 @@ import { DbDoctor } from '@/types/database';
 
 export function DoctorScheduleHolidayManager() {
   const [activeTab, setActiveTab] = useState<'shifts' | 'calendar' | 'overrides'>('shifts');
+  const [selectedDayFilter, setSelectedDayFilter] = useState<number | 'all'>(() => {
+    const jsDay = new Date().getDay();
+    return jsDay === 0 ? 7 : jsDay;
+  });
+  const [holidayListFilter, setHolidayListFilter] = useState<'all' | 'month'>('all');
+  const [overrideDoctorFilter, setOverrideDoctorFilter] = useState<string>('all');
 
   const [weeklySchedule, setWeeklySchedule] = useState<DaySchedule[]>(DEFAULT_WEEKLY_SCHEDULE);
   const [holidays, setHolidays] = useState<ClinicHoliday[]>(DEFAULT_HOLIDAYS);
@@ -89,11 +96,35 @@ export function DoctorScheduleHolidayManager() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  const [currentMonth, setCurrentMonth] = useState<Date>(() => new Date(2026, 10, 1));
+  const [currentMonth, setCurrentMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
+  const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState<number>(() => new Date().getFullYear());
+  const monthPickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isMonthPickerOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (monthPickerRef.current && !monthPickerRef.current.contains(e.target as Node)) {
+        setIsMonthPickerOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMonthPickerOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [isMonthPickerOpen]);
 
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -247,17 +278,17 @@ export function DoctorScheduleHolidayManager() {
     const res = await saveWeeklyShifts(weeklySchedule);
     setIsSaving(false);
     if (res.success) {
-      showToast('success', 'Weekly shift matrix saved successfully to clinic database.');
+      showToast('success', 'Weekly clinic hours saved.');
     } else {
-      showToast('error', res.error || 'Failed to save weekly shifts.');
+      showToast('error', res.error || 'Could not save weekly hours.');
     }
   };
 
   const handleResetShiftsToDefault = () => {
-    if (window.confirm('Reset weekly shifts to standard clinic presets (Mon-Sat 9-13 & 16:30-20, Sun off)?')) {
+    if (window.confirm('Reset weekly hours back to default (Mon–Fri Morning, Afternoon & Evening; Sat open; Sun closed)?')) {
       setWeeklySchedule(DEFAULT_WEEKLY_SCHEDULE);
       saveWeeklyShifts(DEFAULT_WEEKLY_SCHEDULE);
-      showToast('success', 'Weekly shifts reverted to standard clinic presets.');
+      showToast('success', 'Weekly hours reset to default.');
     }
   };
 
@@ -278,6 +309,19 @@ export function DoctorScheduleHolidayManager() {
     const now = new Date();
     setCurrentMonth(new Date(now.getFullYear(), now.getMonth(), 1));
     setSelectedDate(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
+  };
+
+  const handleJumpToDate = (dateStr: string) => {
+    if (!dateStr) return;
+    setSelectedDate(dateStr);
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10) - 1;
+      if (!Number.isNaN(y) && !Number.isNaN(m)) {
+        setCurrentMonth(new Date(y, m, 1));
+      }
+    }
   };
 
   const calendarGridDays = useMemo(() => {
@@ -331,24 +375,6 @@ export function DoctorScheduleHolidayManager() {
 
     return days;
   }, [calendarYear, calendarMonthIndex, holidays, quotaOverrides, weeklySchedule]);
-
-  const selectedDateHoliday = useMemo(() => {
-    return holidays.find((h) => h.date === selectedDate);
-  }, [holidays, selectedDate]);
-
-  const selectedDateOverrides = useMemo(() => {
-    return quotaOverrides.filter((o) => o.date === selectedDate);
-  }, [quotaOverrides, selectedDate]);
-
-  const selectedDateSchedule = useMemo(() => {
-    if (!selectedDate) return undefined;
-    const parts = selectedDate.split('-');
-    if (parts.length !== 3) return undefined;
-    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-    let jsDay = d.getDay();
-    const dayNum = jsDay === 0 ? 7 : jsDay;
-    return weeklySchedule.find((w) => w.dayOfWeek === dayNum);
-  }, [selectedDate, weeklySchedule]);
 
   const handleOpenAddHoliday = (prefillDate?: string) => {
     setEditingHoliday(null);
@@ -544,123 +570,159 @@ export function DoctorScheduleHolidayManager() {
       </AnimatePresence>
 
       {/* Editorial Header */}
-      <div className="bg-white rounded-2xl border border-[#ECEEF2] p-6 sm:p-8 shadow-2xs space-y-5">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-[#ECEEF2] p-5 sm:p-6 shadow-2xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-              Schedule &amp; Capacity • {activeDaysCount} Days Active • {totalWeeklyCapacity} Slots/Wk
+              Clinic Schedule • {activeDaysCount} Open Days • {totalWeeklyCapacity} Appointments/Week
             </span>
-            <h2 className="mt-1.5 text-base sm:text-lg font-semibold text-[#16191E]">
-              Weekly Shift Matrix &amp; Holiday Calendar
+            <h2 className="mt-1 text-base sm:text-lg font-semibold text-[#16191E]">
+              Clinic Hours, Holidays &amp; Daily Limits
             </h2>
             <p className="text-xs text-slate-500 mt-1 max-w-xl">
-              Configure doctor chamber shifts, multi-session consultation hours, slot &amp; buffer times, clinic holidays, and date-specific quotas.
+              Set your regular weekly opening hours, mark clinic holidays, and adjust patient limits for special days.
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap self-start md:self-auto">
-            <button
-              type="button"
-              onClick={() => setActiveTab('shifts')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition cursor-pointer border ${
-                activeTab === 'shifts'
-                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-2xs'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              <span>Weekly Shift Matrix</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('calendar')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition cursor-pointer border ${
-                activeTab === 'calendar'
-                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-2xs'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Holiday Calendar</span>
-              {holidays.length > 0 && (
-                <span
-                  className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-medium ${
-                    activeTab === 'calendar' ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-700'
-                  }`}
-                >
-                  {holidays.length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('overrides')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition cursor-pointer border ${
-                activeTab === 'overrides'
-                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-2xs'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Quota Overrides</span>
-              {quotaOverrides.length > 0 && (
-                <span
-                  className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-medium ${
-                    activeTab === 'overrides' ? 'bg-white/20 text-white' : 'bg-blue-50 text-blue-700'
-                  }`}
-                >
-                  {quotaOverrides.length}
-                </span>
-              )}
-            </button>
+          <div className="flex items-center gap-2 flex-wrap self-start lg:self-auto">
+            <div className="sm:hidden w-full">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                Choose Section
+              </label>
+              <select
+                value={activeTab}
+                onChange={(e) => setActiveTab(e.target.value as 'shifts' | 'calendar' | 'overrides')}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              >
+                <option value="shifts">Weekly Hours</option>
+                <option value="calendar">Holidays ({holidays.length})</option>
+                <option value="overrides">Special Day Limits ({quotaOverrides.length})</option>
+              </select>
+            </div>
+
+            <div className="hidden sm:flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setActiveTab('shifts')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition cursor-pointer border ${
+                  activeTab === 'shifts'
+                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-2xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>Weekly Hours</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('calendar')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition cursor-pointer border ${
+                  activeTab === 'calendar'
+                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-2xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Holidays</span>
+                {holidays.length > 0 && (
+                  <span
+                    className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-medium ${
+                      activeTab === 'calendar' ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-700'
+                    }`}
+                  >
+                    {holidays.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('overrides')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition cursor-pointer border ${
+                  activeTab === 'overrides'
+                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-2xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Special Day Limits</span>
+                {quotaOverrides.length > 0 && (
+                  <span
+                    className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-medium ${
+                      activeTab === 'overrides' ? 'bg-white/20 text-white' : 'bg-blue-50 text-blue-700'
+                    }`}
+                  >
+                    {quotaOverrides.length}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
       {activeTab === 'shifts' && (
         <div className="space-y-4">
-          <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 text-[#2563EB] flex items-center justify-center flex-shrink-0">
-                <Timer className="w-5 h-5 stroke-[1.8]" />
+          <div className="bg-white border border-[#ECEEF2] rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2">
+                <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <select
+                  value={selectedDayFilter}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedDayFilter(val === 'all' ? 'all' : Number(val));
+                  }}
+                  className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none cursor-pointer pr-1"
+                >
+                  {weeklySchedule.map((d) => {
+                    const count = d.isEnabled
+                      ? d.shifts.reduce((acc, s) => acc + calculateShiftSlots(s), 0)
+                      : 0;
+                    return (
+                      <option key={d.dayOfWeek} value={d.dayOfWeek}>
+                        {d.dayName} ({d.isEnabled ? `Open • ${count} visits` : 'Closed'})
+                      </option>
+                    );
+                  })}
+                  <option value="all">All 7 Days</option>
+                </select>
               </div>
-              <div>
-                <h4 className="text-sm font-semibold text-[#16191E]">Operational Consultation Capacity</h4>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Total of <span className="font-semibold text-[#2563EB]">{totalWeeklyCapacity} weekly appointment slots</span> across{' '}
-                  <span className="font-semibold text-[#2563EB]">{activeDaysCount} working days</span>. Overlapping shifts are prevented automatically.
-                </p>
-              </div>
+
+              <span className="text-xs text-slate-400">
+                {activeDaysCount} open days • {totalWeeklyCapacity} visits/week
+              </span>
             </div>
 
-            <div className="flex items-center gap-2 self-end sm:self-auto">
+            <div className="flex items-center gap-2 self-start sm:self-auto">
               <button
                 type="button"
                 onClick={handleResetShiftsToDefault}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 transition cursor-pointer"
-                title="Reset to clinic presets"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition cursor-pointer"
+                title="Reset to default clinic hours"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Presets</span>
+                <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+                <span>Reset</span>
               </button>
               <button
                 type="button"
                 onClick={handleSaveShifts}
                 disabled={isSaving}
-                className="inline-flex items-center gap-1.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium px-4 py-2 rounded-full transition cursor-pointer shadow-2xs disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium px-4 py-2 rounded-xl transition cursor-pointer shadow-2xs disabled:opacity-50"
               >
                 {isSaving ? (
                   <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 ) : (
                   <Check className="w-3.5 h-3.5" />
                 )}
-                <span>Save Weekly Schedule</span>
+                <span>Save Hours</span>
               </button>
             </div>
           </div>
 
-          <div className="space-y-3.5">
-            {weeklySchedule.map((day) => {
+          <div className="space-y-3">
+            {weeklySchedule
+              .filter((day) => selectedDayFilter === 'all' || day.dayOfWeek === selectedDayFilter)
+              .map((day) => {
               const daySlots = day.isEnabled
                 ? day.shifts.reduce((acc, s) => acc + calculateShiftSlots(s), 0)
                 : 0;
@@ -668,78 +730,71 @@ export function DoctorScheduleHolidayManager() {
               return (
                 <div
                   key={day.dayOfWeek}
-                  className={`bg-white rounded-2xl border transition-all ${
-                    day.isEnabled
-                      ? 'border-slate-200/80 shadow-[0_10px_25px_0_rgba(0,0,0,0.02)]'
-                      : 'border-slate-100 bg-slate-50/50 opacity-80'
-                  }`}
+                  className="bg-white rounded-2xl border border-[#ECEEF2] shadow-2xs transition-all"
                 >
                   <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100">
-                    <div className="flex items-center space-x-3">
+                    <div className="flex items-center gap-3">
                       <button
                         type="button"
                         onClick={() => handleToggleDay(day.dayOfWeek)}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer p-0.5 shadow-2xs flex-shrink-0 ${
-                          day.isEnabled ? 'bg-[#2563EB]' : 'bg-slate-300'
+                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer p-0.5 flex-shrink-0 ${
+                          day.isEnabled ? 'bg-[#2563EB]' : 'bg-slate-200'
                         }`}
-                        title={day.isEnabled ? 'Disable day' : 'Enable day'}
+                        title={day.isEnabled ? 'Mark as Closed' : 'Mark as Open'}
                       >
                         <motion.span
                           layout
                           transition={{ type: 'spring', damping: 25, stiffness: 500 }}
-                          className={`block h-5 w-5 rounded-full bg-white shadow-xs ${
-                            day.isEnabled ? 'translate-x-5' : 'translate-x-0'
+                          className={`block h-4 w-4 rounded-full bg-white shadow-xs ${
+                            day.isEnabled ? 'translate-x-4' : 'translate-x-0'
                           }`}
                         />
                       </button>
 
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-slate-800">{day.dayName}</span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              day.isEnabled
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-500 border border-slate-200'
-                            }`}
-                          >
-                            {day.isEnabled ? 'Working Day' : 'Non-Working (Chamber Closed)'}
+                          <span className="text-sm font-semibold text-slate-800">{day.dayName}</span>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                day.isEnabled ? 'bg-emerald-500' : 'bg-slate-300'
+                              }`}
+                            />
+                            {day.isEnabled ? 'Open' : 'Closed'}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400 mt-0.5">
                           {day.isEnabled
-                            ? `${day.shifts.length} ${day.shifts.length === 1 ? 'shift configured' : 'shifts configured'} • Approx ${daySlots} available patient slots`
-                            : 'Chamber closed on this day. Appointments cannot be scheduled.'}
+                            ? `${day.shifts.length} ${day.shifts.length === 1 ? 'session' : 'sessions'} • ${daySlots} visits`
+                            : 'Closed on this day'}
                         </p>
                       </div>
                     </div>
 
                     {day.isEnabled && (
-                      <div className="flex items-center space-x-2 self-end sm:self-auto">
-                        <button
-                          type="button"
-                          onClick={() => handleAddShift(day.dayOfWeek)}
-                          className="flex items-center space-x-1 px-3 py-1.5 rounded-xl text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 transition cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Shift</span>
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddShift(day.dayOfWeek)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition cursor-pointer self-end sm:self-auto"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Add Session</span>
+                      </button>
                     )}
                   </div>
 
                   {day.isEnabled && (
-                    <div className="p-4 sm:p-5 space-y-3">
+                    <div className="p-4 sm:p-5 space-y-2.5">
                       {day.shifts.length === 0 ? (
-                        <div className="text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                          <p className="text-xs text-slate-500">No shifts configured for {day.dayName}.</p>
+                        <div className="text-center py-6 bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
+                          <p className="text-xs text-slate-400">No sessions added for {day.dayName}.</p>
                           <button
                             type="button"
                             onClick={() => handleAddShift(day.dayOfWeek)}
-                            className="mt-2 text-xs font-bold text-blue-600 hover:underline cursor-pointer inline-flex items-center gap-1"
+                            className="mt-2 text-xs font-medium text-slate-700 hover:underline cursor-pointer inline-flex items-center gap-1"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            Add first shift
+                            Add first session
                           </button>
                         </div>
                       ) : (
@@ -751,15 +806,15 @@ export function DoctorScheduleHolidayManager() {
                           return (
                             <div
                               key={shift.id}
-                              className={`p-3.5 sm:p-4 rounded-xl border transition-all ${
+                              className={`p-3.5 rounded-xl border transition-all ${
                                 isInvalidTime || hasOverlap
-                                  ? 'bg-rose-50/40 border-rose-200'
-                                  : 'bg-slate-50/60 border-slate-200/70 hover:bg-slate-50'
+                                  ? 'bg-rose-50/30 border-rose-200'
+                                  : 'bg-slate-50/40 border-slate-100 hover:border-slate-200'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2 mb-3">
                                 <div className="flex items-center gap-2">
-                                  <span className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 text-[10px] font-bold flex items-center justify-center">
+                                  <span className="w-5 h-5 rounded-md bg-slate-200/70 text-slate-600 text-[10px] font-medium flex items-center justify-center">
                                     {idx + 1}
                                   </span>
                                   <input
@@ -768,20 +823,20 @@ export function DoctorScheduleHolidayManager() {
                                     onChange={(e) =>
                                       handleUpdateShift(day.dayOfWeek, shift.id, { name: e.target.value })
                                     }
-                                    placeholder="e.g. Morning OPD"
-                                    className="text-xs font-bold text-slate-800 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-500 focus:outline-none px-1 py-0.5"
+                                    placeholder="Session name"
+                                    className="text-xs font-semibold text-slate-800 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-slate-400 focus:outline-none px-1 py-0.5"
                                   />
                                 </div>
 
-                                <div className="flex items-center space-x-2">
-                                  <span className="px-2 py-0.5 bg-white border border-slate-200 rounded-md text-[10px] font-bold text-slate-700 shadow-2xs">
-                                    {slots} Slots ({shift.slotDurationMins}m + {shift.bufferMins}m buf)
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11px] font-medium text-slate-400">
+                                    {slots} visits
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveShift(day.dayOfWeek, shift.id)}
-                                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                                    title="Delete this shift"
+                                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                                    title="Remove session"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -790,15 +845,15 @@ export function DoctorScheduleHolidayManager() {
 
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                                 <div>
-                                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                    Start Time
+                                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                    Start
                                   </label>
                                   <select
                                     value={shift.startTime}
                                     onChange={(e) =>
                                       handleUpdateShift(day.dayOfWeek, shift.id, { startTime: e.target.value })
                                     }
-                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-slate-400 cursor-pointer"
                                   >
                                     {getTimeOptions(shift.startTime).map((opt) => (
                                       <option key={opt.value} value={opt.value}>
@@ -809,15 +864,15 @@ export function DoctorScheduleHolidayManager() {
                                 </div>
 
                                 <div>
-                                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                    End Time
+                                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                    End
                                   </label>
                                   <select
                                     value={shift.endTime}
                                     onChange={(e) =>
                                       handleUpdateShift(day.dayOfWeek, shift.id, { endTime: e.target.value })
                                     }
-                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-slate-400 cursor-pointer"
                                   >
                                     {getTimeOptions(shift.endTime).map((opt) => (
                                       <option key={opt.value} value={opt.value}>
@@ -828,8 +883,8 @@ export function DoctorScheduleHolidayManager() {
                                 </div>
 
                                 <div>
-                                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                    Slot Duration
+                                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                    Visit Length
                                   </label>
                                   <select
                                     value={shift.slotDurationMins}
@@ -838,19 +893,19 @@ export function DoctorScheduleHolidayManager() {
                                         slotDurationMins: Number(e.target.value),
                                       })
                                     }
-                                    className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-slate-400 cursor-pointer"
                                   >
                                     {SLOT_DURATIONS.map((dur) => (
                                       <option key={dur} value={dur}>
-                                        {dur} minutes
+                                        {dur} mins
                                       </option>
                                     ))}
                                   </select>
                                 </div>
 
                                 <div>
-                                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                    Buffer Gap
+                                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                                    Break
                                   </label>
                                   <select
                                     value={shift.bufferMins}
@@ -859,11 +914,11 @@ export function DoctorScheduleHolidayManager() {
                                         bufferMins: Number(e.target.value),
                                       })
                                     }
-                                    className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-slate-400 cursor-pointer"
                                   >
                                     {BUFFER_TIMES.map((b) => (
                                       <option key={b} value={b}>
-                                        {b === 0 ? 'No buffer (0m)' : `${b} mins buffer`}
+                                        {b === 0 ? 'No break' : `${b} mins`}
                                       </option>
                                     ))}
                                   </select>
@@ -871,15 +926,15 @@ export function DoctorScheduleHolidayManager() {
                               </div>
 
                               {isInvalidTime && (
-                                <p className="text-[11px] font-bold text-rose-600 mt-2 flex items-center gap-1">
+                                <p className="text-[11px] font-medium text-rose-600 mt-2 flex items-center gap-1">
                                   <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                                  Shift End Time must be later than Start Time.
+                                  End time must be later than start time.
                                 </p>
                               )}
                               {hasOverlap && (
-                                <p className="text-[11px] font-bold text-rose-600 mt-2 flex items-center gap-1">
+                                <p className="text-[11px] font-medium text-rose-600 mt-2 flex items-center gap-1">
                                   <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                                  Shift timing overlaps with another shift on {day.dayName}.
+                                  Overlaps with another session on {day.dayName}.
                                 </p>
                               )}
                             </div>
@@ -897,8 +952,134 @@ export function DoctorScheduleHolidayManager() {
 
       {activeTab === 'calendar' && (
         <div className="space-y-4">
-          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-100 shadow-[0_10px_25px_0_rgba(0,0,0,0.03)] flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center space-x-3">
+          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#ECEEF2] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative" ref={monthPickerRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickerYear(calendarYear);
+                    setIsMonthPickerOpen((prev) => !prev);
+                  }}
+                  className="inline-flex items-center justify-between gap-3 min-w-[200px] px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 hover:bg-slate-50 transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <CalendarDays className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="truncate">{monthName}</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-200 ${
+                      isMonthPickerOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {isMonthPickerOpen && (
+                  <div className="absolute left-0 top-full z-50 mt-1.5 w-[300px] sm:w-[390px] bg-white border border-slate-200 rounded-2xl shadow-xl p-4">
+                    <div className="flex flex-col sm:flex-row gap-4">
+                      <div className="w-full sm:w-32 flex-shrink-0">
+                        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                          Quick Select
+                        </h4>
+                        <div className="flex flex-wrap sm:flex-col gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              goToToday();
+                              setIsMonthPickerOpen(false);
+                            }}
+                            className="rounded-lg bg-slate-100 px-3 py-1.5 text-left text-xs font-medium text-slate-700 hover:bg-slate-200/70 transition cursor-pointer"
+                          >
+                            This Month
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const now = new Date();
+                              setCurrentMonth(new Date(now.getFullYear(), now.getMonth() + 1, 1));
+                              setIsMonthPickerOpen(false);
+                            }}
+                            className="rounded-lg bg-slate-100 px-3 py-1.5 text-left text-xs font-medium text-slate-700 hover:bg-slate-200/70 transition cursor-pointer"
+                          >
+                            Next Month
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const now = new Date();
+                              setCurrentMonth(new Date(now.getFullYear(), now.getMonth() + 2, 1));
+                              setIsMonthPickerOpen(false);
+                            }}
+                            className="rounded-lg bg-slate-100 px-3 py-1.5 text-left text-xs font-medium text-slate-700 hover:bg-slate-200/70 transition cursor-pointer"
+                          >
+                            In 2 Months
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between mb-2">
+                          <button
+                            type="button"
+                            onClick={() => setPickerYear((y) => y - 1)}
+                            className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 transition cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="text-xs font-semibold text-slate-800">{pickerYear}</span>
+                          <button
+                            type="button"
+                            onClick={() => setPickerYear((y) => y + 1)}
+                            className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 transition cursor-pointer"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map(
+                            (mLabel, mIdx) => {
+                              const isCurrentSelection =
+                                pickerYear === calendarYear && mIdx === calendarMonthIndex;
+                              return (
+                                <button
+                                  key={mLabel}
+                                  type="button"
+                                  onClick={() => {
+                                    setCurrentMonth(new Date(pickerYear, mIdx, 1));
+                                    setIsMonthPickerOpen(false);
+                                  }}
+                                  className={`py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                                    isCurrentSelection
+                                      ? 'bg-slate-900 text-white'
+                                      : 'text-slate-700 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {mLabel}
+                                </button>
+                              );
+                            }
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium text-slate-500">Jump to date</label>
+                      <input
+                        type="date"
+                        value={selectedDate}
+                        onChange={(e) => {
+                          handleJumpToDate(e.target.value);
+                          setIsMonthPickerOpen(false);
+                        }}
+                        className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-none cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center space-x-1 bg-slate-100 rounded-xl p-1">
                 <button
                   type="button"
@@ -906,12 +1087,12 @@ export function DoctorScheduleHolidayManager() {
                   className="p-1.5 hover:bg-white rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer"
                   title="Previous Month"
                 >
-                  <ChevronLeft className="w-4 h-4" />
+                  <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={goToToday}
-                  className="px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-white rounded-lg transition cursor-pointer"
+                  className="px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-white rounded-lg transition cursor-pointer"
                 >
                   Today
                 </button>
@@ -921,464 +1102,306 @@ export function DoctorScheduleHolidayManager() {
                   className="p-1.5 hover:bg-white rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer"
                   title="Next Month"
                 >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div>
-                <h3 className="text-base font-bold text-slate-800">{monthName}</h3>
-                <span className="text-[11px] text-slate-400">Click any date to inspect, add a holiday or quota override</span>
-              </div>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                type="button"
-                onClick={() => handleOpenAddHoliday()}
-                className="flex items-center space-x-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer shadow-2xs"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Holiday</span>
-              </motion.button>
-
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                type="button"
-                onClick={() => handleOpenAddOverride()}
-                className="flex items-center space-x-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer shadow-2xs"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Override Quota</span>
-              </motion.button>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-100 shadow-[0_10px_25px_0_rgba(0,0,0,0.03)]">
-            <div className="grid grid-cols-7 gap-2 mb-2">
-              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => (
-                <div
-                  key={d}
-                  className={`text-center text-[11px] font-bold py-1 ${
-                    i >= 5 ? 'text-amber-700/80' : 'text-slate-500'
-                  }`}
-                >
-                  {d}
-                </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
-              {calendarGridDays.map((cell, idx) => {
-                if (!cell) {
-                  return (
-                    <div
-                      key={`empty-${idx}`}
-                      className="min-h-[75px] sm:min-h-[90px] rounded-xl bg-slate-50/30 border border-transparent"
-                    />
-                  );
-                }
-
-                const isSelected = cell.dateStr === selectedDate;
-                const hasHoliday = Boolean(cell.holiday);
-                const hasOverrides = cell.overrides.length > 0;
-
-                return (
-                  <div
-                    key={cell.dateStr}
-                    onClick={() => setSelectedDate(cell.dateStr)}
-                    className={`min-h-[75px] sm:min-h-[95px] p-1.5 sm:p-2 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
-                      isSelected
-                        ? 'border-blue-600 bg-blue-50/30 shadow-xs ring-1 ring-blue-500'
-                        : hasHoliday
-                        ? 'border-rose-200 bg-rose-50/20 hover:border-rose-300'
-                        : cell.isNonWorkingDay
-                        ? 'border-slate-100 bg-slate-50/70 hover:border-slate-200'
-                        : 'border-slate-100 bg-white hover:border-slate-300 hover:shadow-2xs'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={`text-xs font-bold rounded-md px-1.5 py-0.5 ${
-                          cell.isToday
-                            ? 'bg-blue-600 text-white'
-                            : isSelected
-                            ? 'text-blue-700 bg-blue-100'
-                            : cell.isNonWorkingDay
-                            ? 'text-slate-400'
-                            : 'text-slate-800'
-                        }`}
-                      >
-                        {cell.dayNumber}
-                      </span>
-
-                      {cell.isToday && (
-                        <span className="hidden sm:inline text-[9px] font-extrabold text-blue-600 uppercase">
-                          Today
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="space-y-1 mt-1">
-                      {cell.holiday && (
-                        <div
-                          className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-100 text-rose-800 border border-rose-200 truncate"
-                          title={`${cell.holiday.name} (${cell.holiday.type})`}
-                        >
-                          🎉 {cell.holiday.name}
-                        </div>
-                      )}
-
-                      {cell.overrides.map((ovr) => (
-                        <div
-                          key={ovr.id}
-                          className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 truncate"
-                          title={`${ovr.doctorName}: ${ovr.customQuota} pts`}
-                        >
-                          ⚡ {ovr.doctorName.split(' ')[1] || ovr.doctorName}: {ovr.customQuota}
-                        </div>
-                      ))}
-
-                      {cell.isNonWorkingDay && !cell.holiday && (
-                        <span className="text-[9px] font-semibold text-slate-400 block truncate">
-                          Chamber Off
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-[0_10px_25px_0_rgba(0,0,0,0.03)]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
-                  Selected Chamber Date
-                </span>
-                <h4 className="text-sm font-bold text-slate-800 mt-0.5">
-                  {new Date(`${selectedDate}T12:00:00Z`).toLocaleDateString('en-US', {
-                    weekday: 'long',
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                  })}
-                </h4>
-              </div>
-
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddHoliday(selectedDate)}
-                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 transition cursor-pointer inline-flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Holiday on this Date</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddOverride(selectedDate)}
-                  className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold border border-blue-200 transition cursor-pointer inline-flex items-center gap-1"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Override Quota</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/60">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-                  Day Schedule Matrix
-                </span>
-                {selectedDateSchedule?.isEnabled ? (
-                  <div>
-                    <span className="text-xs font-bold text-emerald-700 block">
-                      Active Chamber Working Day
-                    </span>
-                    <div className="mt-1.5 space-y-1">
-                      {selectedDateSchedule.shifts.map((s) => (
-                        <div key={s.id} className="text-[11px] text-slate-600 font-medium">
-                          • {s.name}: <span className="font-bold">{formatTime12h(s.startTime)} – {formatTime12h(s.endTime)}</span> ({calculateShiftSlots(s)} slots)
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-xs font-semibold text-slate-400">
-                    Chamber closed by weekly shift matrix.
-                  </p>
-                )}
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/60">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-                  Holiday / Exception Status
-                </span>
-                {selectedDateHoliday ? (
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-rose-700">
-                        {selectedDateHoliday.name}
-                      </span>
-                      <div className="flex items-center space-x-1">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditHoliday(selectedDateHoliday)}
-                          className="p-1 text-slate-400 hover:text-blue-600 transition cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setHolidayToDelete(selectedDateHoliday)}
-                          className="p-1 text-slate-400 hover:text-rose-600 transition cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-medium text-slate-500 mt-1 block">
-                      {selectedDateHoliday.type === 'full-day'
-                        ? 'Chamber fully closed all day.'
-                        : `Partial Closure: ${formatTime12h(selectedDateHoliday.startTime)} to ${formatTime12h(selectedDateHoliday.endTime)}`}
-                    </span>
-                    {selectedDateHoliday.description && (
-                      <p className="text-[10px] text-slate-400 mt-1 italic">
-                        {selectedDateHoliday.description}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-xs font-medium text-slate-400">
-                    No holiday scheduled for this date.
-                  </p>
-                )}
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/60">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-                  Doctor Quota Overrides
-                </span>
-                {selectedDateOverrides.length > 0 ? (
-                  <div className="space-y-1.5">
-                    {selectedDateOverrides.map((ovr) => (
-                      <div
-                        key={ovr.id}
-                        className="flex items-center justify-between bg-white p-2 rounded-lg border border-slate-200 shadow-2xs"
-                      >
-                        <div>
-                          <span className="text-xs font-bold text-slate-800 block">
-                            {ovr.doctorName}
-                          </span>
-                          <span className="text-[10px] text-indigo-600 font-extrabold">
-                            Custom Quota: {ovr.customQuota} patients
-                          </span>
-                        </div>
-                        <div className="flex items-center space-x-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditOverride(ovr)}
-                            className="p-1 text-slate-400 hover:text-blue-600 transition cursor-pointer"
-                          >
-                            <Pencil className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setOverrideToDelete(ovr)}
-                            className="p-1 text-slate-400 hover:text-rose-600 transition cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs font-medium text-slate-400">
-                    Standard doctor daily quotas apply.
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-[0_10px_25px_0_rgba(0,0,0,0.03)]">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h4 className="text-sm font-bold text-slate-800">Scheduled Clinic Holidays</h4>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Full and partial closure dates recorded for clinical staff and patient booking protection.
-                </p>
-              </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
               <button
                 type="button"
-                onClick={() => handleOpenAddHoliday()}
-                className="flex items-center space-x-1 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-xl transition cursor-pointer"
+                onClick={() => handleOpenAddOverride(selectedDate)}
+                className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium px-3.5 py-2 rounded-xl transition cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                <span>Change Day Limit</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenAddHoliday(selectedDate)}
+                className="inline-flex items-center gap-1.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium px-3.5 py-2 rounded-xl transition cursor-pointer shadow-2xs"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add Holiday</span>
               </button>
             </div>
+          </div>
 
-            {holidays.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-4">No clinic holidays registered.</p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {holidays.map((hol) => (
-                  <div
-                    key={hol.id}
-                    className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-800">{hol.name}</span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
-                            hol.type === 'full-day'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {hol.type === 'full-day' ? 'Full Day' : `${formatTime12h(hol.startTime)} - ${formatTime12h(hol.endTime)}`}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-semibold text-blue-600 block mt-1">
-                        📅 {hol.date}
-                      </span>
-                      {hol.description && (
-                        <p className="text-xs text-slate-400 mt-1 line-clamp-2">{hol.description}</p>
-                      )}
-                    </div>
-
-                    <div className="mt-3 pt-2 border-t border-slate-200/60 flex items-center justify-end space-x-1">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditHoliday(hol)}
-                        className="px-2 py-1 text-xs font-bold text-slate-600 hover:text-blue-600 hover:bg-white rounded-lg transition cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Pencil className="w-3 h-3" />
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHolidayToDelete(hol)}
-                        className="px-2 py-1 text-xs font-bold text-slate-600 hover:text-rose-600 hover:bg-white rounded-lg transition cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>Delete</span>
-                      </button>
-                    </div>
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+            <div className="xl:col-span-7 bg-white rounded-2xl p-4 sm:p-5 border border-[#ECEEF2] shadow-2xs">
+              <div className="grid grid-cols-7 gap-1.5 mb-2">
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+                  <div key={d} className="text-center text-[11px] font-medium text-slate-400 py-1">
+                    {d}
                   </div>
                 ))}
               </div>
-            )}
+
+              <div className="grid grid-cols-7 gap-1.5">
+                {calendarGridDays.map((cell, idx) => {
+                  if (!cell) {
+                    return <div key={`empty-${idx}`} className="min-h-[54px] rounded-xl" />;
+                  }
+
+                  const isSelected = cell.dateStr === selectedDate;
+                  const hasHoliday = Boolean(cell.holiday);
+
+                  return (
+                    <div
+                      key={cell.dateStr}
+                      onClick={() => setSelectedDate(cell.dateStr)}
+                      className={`min-h-[54px] p-1.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                        isSelected
+                          ? 'border-slate-900 bg-slate-50'
+                          : 'border-slate-100 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={`text-xs font-medium rounded-md px-1.5 py-0.5 ${
+                            cell.isToday
+                              ? 'bg-[#2563EB] text-white'
+                              : cell.isNonWorkingDay
+                              ? 'text-slate-300'
+                              : 'text-slate-700'
+                          }`}
+                        >
+                          {cell.dayNumber}
+                        </span>
+                        {(hasHoliday || cell.overrides.length > 0) && (
+                          <span className="flex items-center gap-1 pr-0.5">
+                            {hasHoliday && <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />}
+                            {cell.overrides.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-1">
+                        {cell.holiday && (
+                          <div
+                            className="text-[10px] font-medium text-slate-600 truncate px-0.5"
+                            title={`${cell.holiday.name} (${cell.holiday.type})`}
+                          >
+                            {cell.holiday.name}
+                          </div>
+                        )}
+                        {!cell.holiday && cell.overrides.length > 0 && (
+                          <div className="text-[10px] font-medium text-slate-500 truncate px-0.5">
+                            {cell.overrides.length} limit{cell.overrides.length > 1 ? 's' : ''}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="xl:col-span-5">
+              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#ECEEF2] shadow-2xs">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h4 className="text-sm font-semibold text-slate-800">Saved Holidays</h4>
+                  <select
+                    value={holidayListFilter}
+                    onChange={(e) => setHolidayListFilter(e.target.value as 'all' | 'month')}
+                    className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-600 focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">All ({holidays.length})</option>
+                    <option value="month">This Month</option>
+                  </select>
+                </div>
+
+                {(() => {
+                  const monthPrefix = `${calendarYear}-${String(calendarMonthIndex + 1).padStart(2, '0')}`;
+                  const visibleHolidays =
+                    holidayListFilter === 'month'
+                      ? holidays.filter((h) => h.date.startsWith(monthPrefix))
+                      : holidays;
+
+                  if (visibleHolidays.length === 0) {
+                    return (
+                      <p className="text-xs text-slate-400 text-center py-8">
+                        {holidayListFilter === 'month' ? 'No holidays in this month.' : 'No holidays added yet.'}
+                      </p>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                      {visibleHolidays.map((hol) => (
+                        <div
+                          key={hol.id}
+                          onClick={() => handleJumpToDate(hol.date)}
+                          className={`p-3 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${
+                            hol.date === selectedDate
+                              ? 'border-slate-900 bg-slate-50'
+                              : 'border-slate-100 bg-white hover:border-slate-200'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 flex-shrink-0" />
+                              <span className="text-xs font-medium text-slate-800 truncate">{hol.name}</span>
+                            </div>
+                            <span className="text-[11px] text-slate-400 block mt-0.5 pl-3.5">
+                              {hol.date} • {hol.type === 'full-day' ? 'All Day' : `${formatTime12h(hol.startTime)} – ${formatTime12h(hol.endTime)}`}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center space-x-1 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditHoliday(hol)}
+                              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                              title="Edit"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setHolidayToDelete(hol)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
           </div>
         </div>
       )}
 
       {activeTab === 'overrides' && (
         <div className="space-y-4">
-          <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-[0_10px_25px_0_rgba(0,0,0,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h4 className="text-sm font-bold text-slate-800">Date-Specific Doctor Quota Overrides</h4>
-              <p className="text-xs text-slate-400 mt-0.5 max-w-xl">
-                Increase or limit patient quotas for special dates (e.g. community health camps, reduced timings, or extended clinic hours).
-              </p>
+          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#ECEEF2] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2">
+                <UserCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <select
+                  value={overrideDoctorFilter}
+                  onChange={(e) => setOverrideDoctorFilter(e.target.value)}
+                  className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none cursor-pointer pr-1"
+                >
+                  <option value="all">All Doctors</option>
+                  {doctors.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <span className="text-xs text-slate-400">
+                {quotaOverrides.length} special {quotaOverrides.length === 1 ? 'limit' : 'limits'}
+              </span>
             </div>
+
             <button
               type="button"
               onClick={() => handleOpenAddOverride()}
-              className="inline-flex items-center gap-1.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium px-4 py-2 rounded-full transition cursor-pointer shadow-2xs self-start sm:self-auto"
+              className="inline-flex items-center gap-1.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium px-3.5 py-2 rounded-xl transition cursor-pointer shadow-2xs self-start sm:self-auto"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add Quota Override</span>
+              <span>Add Special Limit</span>
             </button>
           </div>
 
-          {quotaOverrides.length === 0 ? (
-            <div className="bg-white rounded-2xl p-10 border border-[#ECEEF2] shadow-2xs text-center">
-              <div className="w-11 h-11 rounded-full border border-slate-200 bg-slate-50 text-slate-400 flex items-center justify-center mx-auto mb-3">
-                <SlidersHorizontal className="w-5 h-5 stroke-[1.75]" />
-              </div>
-              <h5 className="text-sm font-medium text-slate-800">No Date Overrides Active</h5>
-              <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                Doctors follow their standard daily quota on all normal working days.
-              </p>
-              <button
-                type="button"
-                onClick={() => handleOpenAddOverride()}
-                className="mt-4 px-4 py-2 bg-[#2563EB] text-white rounded-full text-xs font-medium hover:bg-blue-700 transition cursor-pointer"
-              >
-                Create First Override
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-              {quotaOverrides.map((ovr) => {
-                const doc = doctors.find((d) => d.id === ovr.doctorId);
-                const defaultQuota = doc?.daily_quota || 30;
-                const diff = ovr.customQuota - defaultQuota;
+          {(() => {
+            const visibleOverrides =
+              overrideDoctorFilter === 'all'
+                ? quotaOverrides
+                : quotaOverrides.filter((o) => o.doctorId === overrideDoctorFilter);
 
-                return (
-                  <div
-                    key={ovr.id}
-                    className="bg-white rounded-2xl p-5 sm:p-6 border border-[#ECEEF2] shadow-2xs hover:border-slate-300 transition flex flex-col justify-between gap-4"
+            if (visibleOverrides.length === 0) {
+              return (
+                <div className="bg-white rounded-2xl p-10 border border-[#ECEEF2] shadow-2xs text-center">
+                  <div className="w-10 h-10 rounded-full border border-slate-200 bg-slate-50 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <SlidersHorizontal className="w-4 h-4 stroke-[1.75]" />
+                  </div>
+                  <h5 className="text-sm font-medium text-slate-800">No Special Day Limits</h5>
+                  <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+                    Doctors follow their normal daily patient limit on all open days.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddOverride()}
+                    className="mt-4 px-4 py-2 bg-[#2563EB] text-white rounded-xl text-xs font-medium hover:bg-blue-700 transition cursor-pointer"
                   >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold text-[#16191E]">{ovr.doctorName}</span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-[#2563EB] border border-blue-200/70">
-                          {ovr.customQuota} Patients
-                        </span>
-                      </div>
+                    Add Special Limit
+                  </button>
+                </div>
+              );
+            }
 
-                      <div className="mt-3 space-y-1.5">
-                        <div className="flex items-center text-xs font-medium text-slate-600 gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {visibleOverrides.map((ovr) => {
+                  const doc = doctors.find((d) => d.id === ovr.doctorId);
+                  const defaultQuota = doc?.daily_quota || 30;
+                  const diff = ovr.customQuota - defaultQuota;
+
+                  return (
+                    <div
+                      key={ovr.id}
+                      className="bg-white rounded-2xl p-4 sm:p-5 border border-[#ECEEF2] shadow-2xs hover:border-slate-300 transition flex flex-col justify-between gap-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <span className="text-sm font-semibold text-[#16191E] block truncate">
+                            {ovr.doctorName}
+                          </span>
+
+                          <div className="text-xs text-slate-600">
+                            Max <span className="font-semibold text-slate-900">{ovr.customQuota} patients</span>
+                            <span className="text-slate-400">
+                              {' '}• Normal {defaultQuota} ({diff >= 0 ? `+${diff}` : diff})
+                            </span>
+                          </div>
+
+                          {ovr.reason && (
+                            <p className="text-[11px] text-slate-500 pt-0.5 leading-relaxed">
+                              {ovr.reason}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 bg-slate-50 border border-slate-200/80 px-2.5 py-1 rounded-lg flex-shrink-0">
+                          <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
                           <span>{ovr.date}</span>
                         </div>
-                        <div className="text-xs text-slate-500">
-                          Standard Quota: <span className="font-medium text-slate-700">{defaultQuota} pts</span>{' '}
-                          <span className={`font-medium ${diff >= 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
-                            ({diff >= 0 ? `+${diff}` : diff} pts)
-                          </span>
-                        </div>
-                        {ovr.reason && (
-                          <div className="mt-2 p-2.5 bg-slate-50/70 rounded-xl text-xs text-slate-600 border border-[#ECEEF2]">
-                            <span className="font-medium text-slate-700">Reason: </span>
-                            {ovr.reason}
-                          </div>
-                        )}
+                      </div>
+
+                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditOverride(ovr)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3 text-slate-400" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOverrideToDelete(ovr)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-rose-600 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete</span>
+                        </button>
                       </div>
                     </div>
-
-                    <div className="pt-3.5 border-t border-slate-100 flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditOverride(ovr)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-700 bg-white hover:bg-[#2563EB] hover:text-white hover:border-[#2563EB] border border-slate-200 transition-colors cursor-pointer"
-                      >
-                        <Pencil className="w-3 h-3" />
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setOverrideToDelete(ovr)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium text-rose-600 bg-white hover:bg-rose-600 hover:text-white hover:border-rose-600 border border-rose-200/80 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>Delete</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -1398,10 +1421,10 @@ export function DoctorScheduleHolidayManager() {
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-slate-800">
-                      {editingHoliday ? 'Edit Clinic Holiday' : 'Add Clinic Holiday'}
+                      {editingHoliday ? 'Edit Holiday' : 'Add Holiday'}
                     </h3>
                     <p className="text-[11px] text-slate-400">
-                      Mark chamber closure or reduced consultation hours
+                      Close the clinic for a full day or specific hours
                     </p>
                   </div>
                 </div>
@@ -1463,7 +1486,7 @@ export function DoctorScheduleHolidayManager() {
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      Full-Day Closure
+                      Closed All Day
                     </button>
                     <button
                       type="button"
@@ -1474,7 +1497,7 @@ export function DoctorScheduleHolidayManager() {
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      Partial-Day
+                      Closed Part of Day
                     </button>
                   </div>
                 </div>
@@ -1566,10 +1589,10 @@ export function DoctorScheduleHolidayManager() {
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-slate-800">
-                      {editingOverride ? 'Edit Quota Override' : 'Add Date Quota Override'}
+                      {editingOverride ? 'Edit Special Day Limit' : 'Set Special Day Limit'}
                     </h3>
                     <p className="text-[11px] text-slate-400">
-                      Override daily consultation limit for a specific date
+                      Change the patient limit for a doctor on a specific date
                     </p>
                   </div>
                 </div>
@@ -1628,7 +1651,7 @@ export function DoctorScheduleHolidayManager() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Custom Daily Quota (Patients: 1 – 200) *
+                    Max Patients for This Day (1 – 200) *
                   </label>
                   <div className="flex items-center space-x-3">
                     <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
@@ -1661,7 +1684,7 @@ export function DoctorScheduleHolidayManager() {
                     </div>
 
                     <span className="text-xs text-slate-500 font-semibold">
-                      Adjusted to {overrideFormQuota} consultations
+                      Up to {overrideFormQuota} patients
                     </span>
                   </div>
                 </div>
@@ -1712,9 +1735,9 @@ export function DoctorScheduleHolidayManager() {
               <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
                 <Trash2 className="w-6 h-6 stroke-[1.8]" />
               </div>
-              <h4 className="text-sm font-bold text-slate-800">Remove Clinic Holiday?</h4>
+              <h4 className="text-sm font-bold text-slate-800">Remove Holiday?</h4>
               <p className="text-xs text-slate-400 mt-1">
-                Are you sure you want to delete <span className="font-bold text-slate-700">"{holidayToDelete.name}"</span> on {holidayToDelete.date}? Normal chamber shifts will resume.
+                Are you sure you want to remove <span className="font-bold text-slate-700">"{holidayToDelete.name}"</span> on {holidayToDelete.date}? Normal clinic hours will apply on this date.
               </p>
               <div className="mt-4 flex items-center justify-center space-x-2">
                 <button
@@ -1747,9 +1770,9 @@ export function DoctorScheduleHolidayManager() {
               <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
                 <Trash2 className="w-6 h-6 stroke-[1.8]" />
               </div>
-              <h4 className="text-sm font-bold text-slate-800">Delete Quota Override?</h4>
+              <h4 className="text-sm font-bold text-slate-800">Remove Special Limit?</h4>
               <p className="text-xs text-slate-400 mt-1">
-                Revert <span className="font-bold text-slate-700">{overrideToDelete.doctorName}</span> on {overrideToDelete.date} back to their standard quota?
+                Change <span className="font-bold text-slate-700">{overrideToDelete.doctorName}</span> on {overrideToDelete.date} back to their normal daily patient limit?
               </p>
               <div className="mt-4 flex items-center justify-center space-x-2">
                 <button
