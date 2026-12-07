@@ -1644,13 +1644,29 @@ export async function updateAppointmentStatusDb(
   status: 'Waiting' | 'In Progress' | 'Completed' | 'Cancelled'
 ): Promise<boolean> {
   try {
-    const { error } = await supabase
+    const nowIso = new Date().toISOString();
+    const payload: Record<string, string> = {
+      status,
+      updated_at: nowIso,
+    };
+    if (status === 'In Progress') {
+      payload.started_at = nowIso;
+    } else if (status === 'Completed') {
+      payload.completed_at = nowIso;
+    }
+
+    let { error } = await supabase
       .from('appointments')
-      .update({
-        status,
-        updated_at: new Date().toISOString(),
-      })
+      .update(payload)
       .eq('id', appointmentId);
+
+    if (error && (error.message?.toLowerCase().includes('column') || error.code === '42703' || error.code === 'PGRST204')) {
+      const retry = await supabase
+        .from('appointments')
+        .update({ status, updated_at: nowIso })
+        .eq('id', appointmentId);
+      error = retry.error;
+    }
 
     if (error) {
       console.warn('Error updating appointment status:', error);
@@ -2021,10 +2037,12 @@ export async function completeConsultationDb(params: {
     }
 
     // 2. Fallback if atomic RPC is not deployed yet in Supabase
+    const nowIso = new Date().toISOString();
     const updatePayload: Record<string, any> = {
       status: 'Completed',
       clinical_notes: params.notes,
-      updated_at: new Date().toISOString(),
+      completed_at: nowIso,
+      updated_at: nowIso,
     };
     if (params.nextVisitDate) {
       updatePayload.next_visit_date = params.nextVisitDate;

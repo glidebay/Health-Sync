@@ -143,7 +143,8 @@ BEGIN
       cancellation_reason,
       visit_type,
       booking_channel,
-      clinical_notes
+      clinical_notes,
+      next_visit_date
     FROM public.appointments
     WHERE COALESCE(scheduled_time, created_at) >= v_six_months_start
       AND (
