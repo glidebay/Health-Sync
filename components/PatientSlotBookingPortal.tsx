@@ -26,6 +26,7 @@ import {
   CalendarDays,
   ShieldCheck,
   ChevronRight,
+  Ticket,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { validateMobileNumber } from '@/lib/phoneValidation';
@@ -198,8 +199,8 @@ export function PatientSlotBookingPortal({
       if (error || !data || data.success === false) {
         setResolveError(
           data?.message ||
-            error?.message ||
-            `Unable to resolve booking portal for "${targetClinicSlug}${targetBranchSlug ? '/' + targetBranchSlug : ''}". Please check the link or contact clinic reception.`
+          error?.message ||
+          `Unable to resolve booking portal for "${targetClinicSlug}${targetBranchSlug ? '/' + targetBranchSlug : ''}". Please check the link or contact clinic reception.`
         );
         return;
       }
@@ -235,6 +236,53 @@ export function PatientSlotBookingPortal({
       setDoctors(branchDocs);
       if (branchDocs.length > 0) {
         setSelectedDoctorId(branchDocs[0].id);
+      }
+
+      const passAppointmentId = searchParams?.get('appointmentId') || searchParams?.get('pass');
+      if (passAppointmentId) {
+        const { data: apptRow } = await supabase
+          .from('appointments')
+          .select('id, queue_token_no, scheduled_time, visit_type, status, patients(full_name, phone_number, phone), doctors(full_name)')
+          .eq('id', passAppointmentId)
+          .maybeSingle();
+
+        if (apptRow) {
+          const slotTimeLabel = apptRow.scheduled_time
+            ? new Date(apptRow.scheduled_time).toLocaleTimeString('en-US', {
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: true,
+              timeZone: 'Asia/Kolkata',
+            })
+            : '-';
+          if (apptRow.scheduled_time) {
+            setSelectedDate(
+              new Date(apptRow.scheduled_time).toLocaleDateString('en-CA', {
+                timeZone: 'Asia/Kolkata',
+              })
+            );
+          }
+          const tokenNum = apptRow.queue_token_no || 1;
+          const pt = (apptRow as any).patients;
+          const doc = (apptRow as any).doctors;
+          setConfirmation({
+            success: true,
+            appointment_id: apptRow.id,
+            token_display: `P${String(tokenNum).padStart(3, '0')}`,
+            patient_name: pt?.full_name || 'Patient',
+            phone_number: pt?.phone_number || pt?.phone || '',
+            doctor_name: doc?.full_name || 'Doctor',
+            clinic_name: resolvedClinic?.name || 'Clinic',
+            branch_name: resolvedBranch?.branch_name || '',
+            branch_address: resolvedBranch?.address,
+            branch_landmark: resolvedBranch?.landmark,
+            branch_phone: resolvedBranch?.phone,
+            assigned_slot: slotTimeLabel,
+            scheduled_time: apptRow.scheduled_time,
+            booking_url: resolvedBranch?.booking_url || pathname || window.location.pathname,
+            visit_type: apptRow.visit_type || 'WhatsApp Booking',
+          });
+        }
       }
     } catch (err: any) {
       console.error('Portal slug resolution failed:', err);
@@ -383,9 +431,9 @@ export function PatientSlotBookingPortal({
       if (rpcErr || !res || res.success === false) {
         setSubmitError(
           res?.error_message ||
-            res?.message ||
-            rpcErr?.message ||
-            'Unable to reserve slot. It may have just been booked. Please choose another time.'
+          res?.message ||
+          rpcErr?.message ||
+          'Unable to reserve slot. It may have just been booked. Please choose another time.'
         );
         loadAvailableSlots(selectedDoctor.id, selectedDate, branch.id);
         return;
@@ -408,6 +456,12 @@ export function PatientSlotBookingPortal({
         booking_url: res.booking_url || branch.booking_url || pathname || window.location.pathname,
         visit_type: res.visit_type || 'Direct Booking',
       });
+
+      if (typeof window !== 'undefined' && res.appointment_id) {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('appointmentId', res.appointment_id);
+        window.history.replaceState(null, '', nextUrl.toString());
+      }
     } catch (err: any) {
       console.error('Booking failed:', err);
       setSubmitError('An unexpected network error occurred. Please try again.');
@@ -426,6 +480,10 @@ export function PatientSlotBookingPortal({
 
   const handleShareWhatsApp = () => {
     if (!confirmation) return;
+    const tokenLink =
+      typeof window !== 'undefined' && confirmation.appointment_id
+        ? `${window.location.origin}/ticket?appointmentId=${confirmation.appointment_id}`
+        : '';
     const msg =
       `*Appointment Confirmed: ${confirmation.clinic_name}*\n\n` +
       `*Token #:* ${confirmation.token_display}\n` +
@@ -436,7 +494,8 @@ export function PatientSlotBookingPortal({
       (confirmation.branch_phone ? `*Clinic Contact:* ${confirmation.branch_phone}\n` : '') +
       `*Slot Time:* ${confirmation.assigned_slot} (${selectedDate})\n` +
       `*Channel:* ${confirmation.visit_type || 'Direct Booking'}\n\n` +
-      `Please report to the reception 10 minutes prior to your allocated slot. Thank you!`;
+      `Please report to the reception 10 minutes prior to your allocated slot.` +
+      (tokenLink ? `\n\n🎫 *View Token:* ${tokenLink}` : '');
 
     const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
     window.open(waUrl, '_blank');
@@ -528,7 +587,7 @@ export function PatientSlotBookingPortal({
                   <strong className="text-slate-800 block">{confirmation.branch_name}</strong>
                   {confirmation.branch_address && <p className="text-[11px] text-slate-500 mt-0.5">{confirmation.branch_address}</p>}
                   {confirmation.branch_landmark && (
-                    <p className="text-[11px] text-slate-400 italic">Landmark: {confirmation.branch_landmark}</p>
+                    <p className="text-[11px] text-slate-400 ">Landmark: {confirmation.branch_landmark}</p>
                   )}
                 </div>
               </div>
@@ -543,6 +602,16 @@ export function PatientSlotBookingPortal({
 
             {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-3 pt-2">
+              {confirmation.appointment_id && (
+                <a
+                  href={`/ticket?appointmentId=${confirmation.appointment_id}`}
+                  className="flex-1 py-3 px-4 bg-[#2563EB] hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Ticket className="w-4 h-4" />
+                  <span>View Token</span>
+                </a>
+              )}
+
               <button
                 type="button"
                 onClick={handleShareWhatsApp}
@@ -559,6 +628,12 @@ export function PatientSlotBookingPortal({
                   setSelectedSlot(null);
                   setPatientName('');
                   setPatientPhone('');
+                  if (typeof window !== 'undefined') {
+                    const cleanUrl = new URL(window.location.href);
+                    cleanUrl.searchParams.delete('appointmentId');
+                    cleanUrl.searchParams.delete('pass');
+                    window.history.replaceState(null, '', cleanUrl.toString());
+                  }
                 }}
                 className="py-3 px-5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition cursor-pointer"
               >
@@ -626,7 +701,7 @@ export function PatientSlotBookingPortal({
                 <span className="font-medium text-slate-800">{branch.branch_name}</span>
                 {branch.address && <span className="text-slate-400 ml-1.5 truncate">({branch.address})</span>}
                 {branch.landmark && (
-                  <span className="text-slate-400 block text-[11px] italic">Near {branch.landmark}</span>
+                  <span className="text-slate-400 block text-[11px] ">Near {branch.landmark}</span>
                 )}
               </div>
             </div>
@@ -678,18 +753,16 @@ export function PatientSlotBookingPortal({
                     <div
                       key={doc.id}
                       onClick={() => setSelectedDoctorId(doc.id)}
-                      className={`p-4 rounded-2xl border transition cursor-pointer flex items-start gap-3 select-none ${
-                        isSelected
-                          ? 'bg-blue-50/70 border-[#2563EB] ring-1 ring-blue-500/20'
-                          : 'bg-white border-[#ECEEF2] hover:border-slate-300 hover:bg-slate-50/60'
-                      }`}
+                      className={`p-4 rounded-2xl border transition cursor-pointer flex items-start gap-3 select-none ${isSelected
+                        ? 'bg-blue-50/70 border-[#2563EB] ring-1 ring-blue-500/20'
+                        : 'bg-white border-[#ECEEF2] hover:border-slate-300 hover:bg-slate-50/60'
+                        }`}
                     >
                       <div
-                        className={`w-10 h-10 rounded-full flex items-center justify-center font-medium text-xs flex-shrink-0 ${
-                          isSelected
-                            ? 'bg-[#2563EB] text-white'
-                            : 'bg-blue-50 text-[#2563EB] border border-blue-100'
-                        }`}
+                        className={`w-10 h-10 rounded-full flex items-center justify-center font-medium text-xs flex-shrink-0 ${isSelected
+                          ? 'bg-[#2563EB] text-white'
+                          : 'bg-blue-50 text-[#2563EB] border border-blue-100'
+                          }`}
                       >
                         {doc.full_name.replace(/^dr\.?\s+/i, '').charAt(0) || 'D'}
                       </div>
@@ -773,13 +846,12 @@ export function PatientSlotBookingPortal({
                             type="button"
                             disabled={!slot.is_available}
                             onClick={() => setSelectedSlot(slot)}
-                            className={`py-2 px-2.5 rounded-xl text-xs font-bold transition text-center border cursor-pointer select-none ${
-                              isSelected
-                                ? 'bg-[#2563EB] text-white border-blue-600 shadow-sm ring-2 ring-blue-500/20'
-                                : slot.is_available
+                            className={`py-2 px-2.5 rounded-xl text-xs font-bold transition text-center border cursor-pointer select-none ${isSelected
+                              ? 'bg-[#2563EB] text-white border-blue-600 shadow-sm ring-2 ring-blue-500/20'
+                              : slot.is_available
                                 ? 'bg-white text-slate-800 border-slate-200 hover:border-blue-300 hover:bg-blue-50/40'
                                 : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-50'
-                            }`}
+                              }`}
                           >
                             {slot.time_str}
                           </button>
@@ -803,13 +875,12 @@ export function PatientSlotBookingPortal({
                             type="button"
                             disabled={!slot.is_available}
                             onClick={() => setSelectedSlot(slot)}
-                            className={`py-2 px-2.5 rounded-xl text-xs font-bold transition text-center border cursor-pointer select-none ${
-                              isSelected
-                                ? 'bg-[#2563EB] text-white border-blue-600 shadow-sm ring-2 ring-blue-500/20'
-                                : slot.is_available
+                            className={`py-2 px-2.5 rounded-xl text-xs font-bold transition text-center border cursor-pointer select-none ${isSelected
+                              ? 'bg-[#2563EB] text-white border-blue-600 shadow-sm ring-2 ring-blue-500/20'
+                              : slot.is_available
                                 ? 'bg-white text-slate-800 border-slate-200 hover:border-blue-300 hover:bg-blue-50/40'
                                 : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-50'
-                            }`}
+                              }`}
                           >
                             {slot.time_str}
                           </button>
@@ -833,13 +904,12 @@ export function PatientSlotBookingPortal({
                             type="button"
                             disabled={!slot.is_available}
                             onClick={() => setSelectedSlot(slot)}
-                            className={`py-2 px-2.5 rounded-xl text-xs font-bold transition text-center border cursor-pointer select-none ${
-                              isSelected
-                                ? 'bg-[#2563EB] text-white border-blue-600 shadow-sm ring-2 ring-blue-500/20'
-                                : slot.is_available
+                            className={`py-2 px-2.5 rounded-xl text-xs font-bold transition text-center border cursor-pointer select-none ${isSelected
+                              ? 'bg-[#2563EB] text-white border-blue-600 shadow-sm ring-2 ring-blue-500/20'
+                              : slot.is_available
                                 ? 'bg-white text-slate-800 border-slate-200 hover:border-blue-300 hover:bg-blue-50/40'
                                 : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-50'
-                            }`}
+                              }`}
                           >
                             {slot.time_str}
                           </button>

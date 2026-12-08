@@ -85,7 +85,7 @@ export function BranchLocationsManager({
     setBranches(initialBranches);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(initialBranches));
-    } catch {}
+    } catch { }
   }, [defaultClinicName, defaultClinicAddress, defaultClinicPhone]);
 
   const saveBranches = (newBranches: BranchLocation[]) => {
@@ -272,19 +272,17 @@ export function BranchLocationsManager({
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className={`bg-white rounded-2xl p-5 border shadow-[0_10px_25px_0_rgba(0,0,0,0.03)] hover:shadow-md transition-all flex flex-col justify-between relative group ${
-                  isPrimary ? 'border-blue-200 ring-1 ring-blue-500/15' : 'border-slate-100'
-                }`}
+                className={`bg-white rounded-2xl p-5 border shadow-[0_10px_25px_0_rgba(0,0,0,0.03)] hover:shadow-md transition-all flex flex-col justify-between relative group ${isPrimary ? 'border-blue-200 ring-1 ring-blue-500/15' : 'border-slate-100'
+                  }`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center space-x-3 min-w-0">
                       <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                          isPrimary
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${isPrimary
                             ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
                             : 'bg-blue-50 text-blue-600 border border-blue-100'
-                        }`}
+                          }`}
                       >
                         <Building2 className="w-5 h-5 stroke-[2]" />
                       </div>
@@ -300,16 +298,14 @@ export function BranchLocationsManager({
                             </span>
                           )}
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs ${
-                              isActive
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs ${isActive
                                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                 : 'bg-slate-100 text-slate-500 border-slate-200'
-                            }`}
+                              }`}
                           >
                             <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                isActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                              }`}
+                              className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                                }`}
                             />
                             {branch.status}
                           </span>
@@ -369,7 +365,7 @@ export function BranchLocationsManager({
                           {branch.email}
                         </a>
                       ) : (
-                        <span className="text-slate-400 italic">No email recorded</span>
+                        <span className="text-slate-400 ">No email recorded</span>
                       )}
                     </div>
                   </div>
@@ -512,22 +508,20 @@ export function BranchLocationsManager({
                       <button
                         type="button"
                         onClick={() => setFormStatus('Active')}
-                        className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition cursor-pointer ${
-                          formStatus === 'Active'
+                        className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition cursor-pointer ${formStatus === 'Active'
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs'
                             : 'text-slate-500 hover:text-slate-800'
-                        }`}
+                          }`}
                       >
                         Active
                       </button>
                       <button
                         type="button"
                         onClick={() => setFormStatus('Inactive')}
-                        className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition cursor-pointer ${
-                          formStatus === 'Inactive'
+                        className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition cursor-pointer ${formStatus === 'Inactive'
                             ? 'bg-slate-200 text-slate-700'
                             : 'text-slate-500 hover:text-slate-800'
-                        }`}
+                          }`}
                       >
                         Inactive
                       </button>
@@ -545,14 +539,12 @@ export function BranchLocationsManager({
                     <button
                       type="button"
                       onClick={() => setFormIsPrimary(!formIsPrimary)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer flex-shrink-0 ${
-                        formIsPrimary ? 'bg-blue-600' : 'bg-slate-300'
-                      }`}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer flex-shrink-0 ${formIsPrimary ? 'bg-blue-600' : 'bg-slate-300'
+                        }`}
                     >
                       <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                          formIsPrimary ? 'translate-x-6' : 'translate-x-1'
-                        }`}
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${formIsPrimary ? 'translate-x-6' : 'translate-x-1'
+                          }`}
                       />
                     </button>
                   </div>

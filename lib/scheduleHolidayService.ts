@@ -43,6 +43,50 @@ const STORAGE_SHIFTS = 'healthsync_weekly_shifts';
 const STORAGE_HOLIDAYS = 'healthsync_clinic_holidays';
 const STORAGE_OVERRIDES = 'healthsync_quota_overrides';
 
+function resolveLocationId(locationId?: string): string | undefined {
+  if (locationId) return locationId;
+  if (typeof window !== 'undefined') {
+    return localStorage.getItem('healthsync_active_location_id') || undefined;
+  }
+  return undefined;
+}
+
+function getScopedKeys(baseStorage: string, baseConfig: string, locationId?: string) {
+  const effectiveLocationId = resolveLocationId(locationId);
+  return {
+    effectiveLocationId,
+    storageKey: effectiveLocationId ? `${baseStorage}_${effectiveLocationId}` : baseStorage,
+    configKey: effectiveLocationId ? `${baseConfig}_${effectiveLocationId}` : baseConfig,
+  };
+}
+
+async function getBranchDoctorIds(effectiveLocationId?: string, clinicId?: string): Promise<string[]> {
+  const activeClinicId =
+    clinicId || (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_clinic_id') || undefined : undefined);
+
+  let docQuery = supabase.from('doctors').select('id').neq('is_deleted', true);
+  if (activeClinicId) docQuery = docQuery.eq('clinic_id', activeClinicId);
+  if (effectiveLocationId) {
+    docQuery = docQuery.eq('location_id', effectiveLocationId);
+  }
+  const { data: branchDocs } = await docQuery;
+  if (branchDocs && branchDocs.length > 0) {
+    return branchDocs.map((d) => d.id);
+  }
+
+  // Fallback for clinics whose doctors are shared (location_id IS NULL)
+  if (effectiveLocationId) {
+    let sharedQuery = supabase.from('doctors').select('id').neq('is_deleted', true).is('location_id', null);
+    if (activeClinicId) sharedQuery = sharedQuery.eq('clinic_id', activeClinicId);
+    const { data: sharedDocs } = await sharedQuery;
+    if (sharedDocs && sharedDocs.length > 0) {
+      return sharedDocs.map((d) => d.id);
+    }
+  }
+
+  return [];
+}
+
 export const SLOT_DURATIONS = [5, 10, 15, 20, 30, 45, 60];
 export const BUFFER_TIMES = [0, 5, 10, 15];
 
@@ -192,10 +236,12 @@ export function checkShiftOverlap(
 }
 
 
-export async function fetchWeeklyShifts(): Promise<DaySchedule[]> {
+export async function fetchWeeklyShifts(locationId?: string): Promise<DaySchedule[]> {
+  const { storageKey, configKey } = getScopedKeys(STORAGE_SHIFTS, 'clinic_weekly_shifts', locationId);
+
   try {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(STORAGE_SHIFTS);
+      const stored = localStorage.getItem(storageKey);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.length === 7) return parsed;
@@ -209,14 +255,14 @@ export async function fetchWeeklyShifts(): Promise<DaySchedule[]> {
     const { data } = await supabase
       .from('app_config')
       .select('value')
-      .eq('key', 'clinic_weekly_shifts')
+      .eq('key', configKey)
       .maybeSingle();
 
     if (data?.value) {
       const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
       if (Array.isArray(parsed) && parsed.length === 7) {
         if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_SHIFTS, JSON.stringify(parsed));
+          localStorage.setItem(storageKey, JSON.stringify(parsed));
         }
         return parsed;
       }
@@ -226,43 +272,48 @@ export async function fetchWeeklyShifts(): Promise<DaySchedule[]> {
   }
 
   if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_SHIFTS, JSON.stringify(DEFAULT_WEEKLY_SCHEDULE));
+    localStorage.setItem(storageKey, JSON.stringify(DEFAULT_WEEKLY_SCHEDULE));
   }
   return DEFAULT_WEEKLY_SCHEDULE;
 }
 
-export async function saveWeeklyShifts(schedule: DaySchedule[]): Promise<{ success: boolean; error?: string }> {
+export async function saveWeeklyShifts(
+  schedule: DaySchedule[],
+  locationId?: string,
+  clinicId?: string
+): Promise<{ success: boolean; error?: string }> {
+  const { effectiveLocationId, storageKey, configKey } = getScopedKeys(
+    STORAGE_SHIFTS,
+    'clinic_weekly_shifts',
+    locationId
+  );
+
   try {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_SHIFTS, JSON.stringify(schedule));
+      localStorage.setItem(storageKey, JSON.stringify(schedule));
     }
 
     await supabase.from('app_config').upsert(
       {
-        key: 'clinic_weekly_shifts',
+        key: configKey,
         value: JSON.stringify(schedule),
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'key' }
     );
 
-    // Sync to public.doctor_schedules so get_doctor_available_slots uses live hours & buffer_mins
+    // Sync to public.doctor_schedules for this branch's doctors
     try {
-      const activeClinicId =
-        typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_clinic_id') : null;
-      let docQuery = supabase.from('doctors').select('id').neq('is_deleted', true);
-      if (activeClinicId) docQuery = docQuery.eq('clinic_id', activeClinicId);
-      const { data: docs } = await docQuery;
-
-      if (docs && docs.length > 0) {
+      const docIds = await getBranchDoctorIds(effectiveLocationId, clinicId);
+      if (docIds.length > 0) {
         const rows: any[] = [];
-        for (const doc of docs) {
+        for (const docId of docIds) {
           for (const day of schedule) {
             const dow = day.dayOfWeek === 7 ? 0 : day.dayOfWeek;
             const firstShift = day.shifts?.[0];
             const lastShift = day.shifts?.[day.shifts.length - 1];
             rows.push({
-              doctor_id: doc.id,
+              doctor_id: docId,
               day_of_week: dow,
               start_time: firstShift?.startTime ? `${firstShift.startTime}:00` : '09:00:00',
               end_time: lastShift?.endTime ? `${lastShift.endTime}:00` : '17:00:00',
@@ -286,10 +337,16 @@ export async function saveWeeklyShifts(schedule: DaySchedule[]): Promise<{ succe
   }
 }
 
-export async function fetchClinicHolidays(): Promise<ClinicHoliday[]> {
+export async function fetchClinicHolidays(locationId?: string): Promise<ClinicHoliday[]> {
+  const { effectiveLocationId, storageKey, configKey } = getScopedKeys(
+    STORAGE_HOLIDAYS,
+    'clinic_holidays',
+    locationId
+  );
+
   try {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(STORAGE_HOLIDAYS);
+      const stored = localStorage.getItem(storageKey);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) return parsed;
@@ -303,14 +360,14 @@ export async function fetchClinicHolidays(): Promise<ClinicHoliday[]> {
     const { data } = await supabase
       .from('app_config')
       .select('value')
-      .eq('key', 'clinic_holidays')
+      .eq('key', configKey)
       .maybeSingle();
 
     if (data?.value) {
       const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
       if (Array.isArray(parsed)) {
         if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_HOLIDAYS, JSON.stringify(parsed));
+          localStorage.setItem(storageKey, JSON.stringify(parsed));
         }
         return parsed;
       }
@@ -319,48 +376,73 @@ export async function fetchClinicHolidays(): Promise<ClinicHoliday[]> {
     console.warn('Exception loading holidays from Supabase:', err);
   }
 
+  const fallback = effectiveLocationId ? [] : DEFAULT_HOLIDAYS;
   if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_HOLIDAYS, JSON.stringify(DEFAULT_HOLIDAYS));
+    localStorage.setItem(storageKey, JSON.stringify(fallback));
   }
-  return DEFAULT_HOLIDAYS;
+  return fallback;
 }
 
-export async function saveClinicHolidays(holidays: ClinicHoliday[]): Promise<{ success: boolean; error?: string }> {
+export async function saveClinicHolidays(
+  holidays: ClinicHoliday[],
+  locationId?: string,
+  clinicId?: string
+): Promise<{ success: boolean; error?: string }> {
+  const { effectiveLocationId, storageKey, configKey } = getScopedKeys(
+    STORAGE_HOLIDAYS,
+    'clinic_holidays',
+    locationId
+  );
+
   try {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_HOLIDAYS, JSON.stringify(holidays));
+      localStorage.setItem(storageKey, JSON.stringify(holidays));
     }
 
     await supabase.from('app_config').upsert(
       {
-        key: 'clinic_holidays',
+        key: configKey,
         value: JSON.stringify(holidays),
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'key' }
     );
 
-    // Sync full-day holidays to daily_schedules for active clinic doctors
+    // Sync full-day holidays to daily_schedules for this branch's doctors
     try {
-      const activeClinicId =
-        typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_clinic_id') : null;
-      let docQuery = supabase.from('doctors').select('id').neq('is_deleted', true);
-      if (activeClinicId) docQuery = docQuery.eq('clinic_id', activeClinicId);
-      const { data: docs } = await docQuery;
+      const docIds = await getBranchDoctorIds(effectiveLocationId, clinicId);
+      if (docIds.length > 0) {
+        const fullDayHolidays = holidays.filter((h) => h.type === 'full-day');
+        const activeDates = fullDayHolidays.map((h) => h.date);
 
-      if (docs && docs.length > 0 && holidays.length > 0) {
-        const rows = docs.flatMap((doc) =>
-          holidays
-            .filter((h) => h.type === 'full-day')
-            .map((h) => ({
-              doctor_id: doc.id,
+        // Clear stale is_holiday flags for dates no longer marked as full-day holidays
+        const { data: existingHolidays } = await supabase
+          .from('daily_schedules')
+          .select('id, date')
+          .in('doctor_id', docIds)
+          .eq('is_holiday', true);
+
+        const staleIds = (existingHolidays || [])
+          .filter((row) => !activeDates.includes(row.date))
+          .map((row) => row.id);
+
+        if (staleIds.length > 0) {
+          await supabase
+            .from('daily_schedules')
+            .update({ is_holiday: false, reason: null, updated_at: new Date().toISOString() })
+            .in('id', staleIds);
+        }
+
+        if (fullDayHolidays.length > 0) {
+          const rows = docIds.flatMap((docId) =>
+            fullDayHolidays.map((h) => ({
+              doctor_id: docId,
               date: h.date,
               is_holiday: true,
               reason: h.name,
               updated_at: new Date().toISOString(),
             }))
-        );
-        if (rows.length > 0) {
+          );
           await supabase.from('daily_schedules').upsert(rows, { onConflict: 'doctor_id,date' });
         }
       }
@@ -375,10 +457,16 @@ export async function saveClinicHolidays(holidays: ClinicHoliday[]): Promise<{ s
   }
 }
 
-export async function fetchQuotaOverrides(): Promise<QuotaOverride[]> {
+export async function fetchQuotaOverrides(locationId?: string): Promise<QuotaOverride[]> {
+  const { effectiveLocationId, storageKey, configKey } = getScopedKeys(
+    STORAGE_OVERRIDES,
+    'clinic_quota_overrides',
+    locationId
+  );
+
   try {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(STORAGE_OVERRIDES);
+      const stored = localStorage.getItem(storageKey);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) return parsed;
@@ -392,14 +480,14 @@ export async function fetchQuotaOverrides(): Promise<QuotaOverride[]> {
     const { data } = await supabase
       .from('app_config')
       .select('value')
-      .eq('key', 'clinic_quota_overrides')
+      .eq('key', configKey)
       .maybeSingle();
 
     if (data?.value) {
       const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
       if (Array.isArray(parsed)) {
         if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_OVERRIDES, JSON.stringify(parsed));
+          localStorage.setItem(storageKey, JSON.stringify(parsed));
         }
         return parsed;
       }
@@ -408,29 +496,61 @@ export async function fetchQuotaOverrides(): Promise<QuotaOverride[]> {
     console.warn('Exception loading overrides from Supabase:', err);
   }
 
+  const fallback = effectiveLocationId ? [] : DEFAULT_OVERRIDES;
   if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_OVERRIDES, JSON.stringify(DEFAULT_OVERRIDES));
+    localStorage.setItem(storageKey, JSON.stringify(fallback));
   }
-  return DEFAULT_OVERRIDES;
+  return fallback;
 }
 
-export async function saveQuotaOverrides(overrides: QuotaOverride[]): Promise<{ success: boolean; error?: string }> {
+export async function saveQuotaOverrides(
+  overrides: QuotaOverride[],
+  locationId?: string,
+  clinicId?: string
+): Promise<{ success: boolean; error?: string }> {
+  const { effectiveLocationId, storageKey, configKey } = getScopedKeys(
+    STORAGE_OVERRIDES,
+    'clinic_quota_overrides',
+    locationId
+  );
+
   try {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_OVERRIDES, JSON.stringify(overrides));
+      localStorage.setItem(storageKey, JSON.stringify(overrides));
     }
 
     await supabase.from('app_config').upsert(
       {
-        key: 'clinic_quota_overrides',
+        key: configKey,
         value: JSON.stringify(overrides),
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'key' }
     );
 
-    // Sync date-specific quota overrides to daily_schedules
+    // Sync date-specific quota overrides to daily_schedules for this branch's doctors
     try {
+      const docIds = await getBranchDoctorIds(effectiveLocationId, clinicId);
+      if (docIds.length > 0) {
+        const activePairs = new Set(overrides.map((o) => `${o.doctorId}::${o.date}`));
+        const { data: existingOverrides } = await supabase
+          .from('daily_schedules')
+          .select('id, doctor_id, date')
+          .in('doctor_id', docIds)
+          .not('quota_override', 'is', null);
+
+        const staleIds = (existingOverrides || [])
+          .filter((row) => !activePairs.has(`${row.doctor_id}::${row.date}`))
+          .map((row) => row.id);
+
+        if (staleIds.length > 0) {
+          await supabase
+            .from('daily_schedules')
+            .update({ quota_override: null, updated_at: new Date().toISOString() })
+            .in('id', staleIds);
+        }
+      }
+
       if (overrides.length > 0) {
         const rows = overrides.map((o) => ({
           doctor_id: o.doctorId,

@@ -687,7 +687,7 @@ export function TablesView({
                       </label>
                       <div className="px-3.5 py-2.5 text-xs border border-slate-200 rounded-xl bg-white text-slate-700 min-h-[54px] whitespace-pre-wrap leading-relaxed">
                         {patientDetailsRecord?.clinicalNotes || (
-                          <span className="text-slate-400 italic">
+                          <span className="text-slate-400 ">
                             Patient consultation completed and verified in chamber.
                           </span>
                         )}
@@ -722,7 +722,7 @@ export function TablesView({
                           ))}
                         </div>
                       ) : (
-                        <div className="px-3.5 py-2.5 text-xs border border-slate-200 rounded-xl bg-slate-50/60 text-slate-400 italic">
+                        <div className="px-3.5 py-2.5 text-xs border border-slate-200 rounded-xl bg-slate-50/60 text-slate-400 ">
                           Standard clinical advice given. No external pharmacy items billed.
                         </div>
                       )}

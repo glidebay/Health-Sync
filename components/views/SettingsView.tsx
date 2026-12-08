@@ -209,6 +209,7 @@ export function SettingsView({
   const [edits, setEdits] = useState<Partial<AppConfig>>({});
   const [activeCategory, setActiveCategory] = useState<string>(CATEGORIES[0].id);
   const [isSaving, setIsSaving] = useState(false);
+  const [isLoadingBranch, setIsLoadingBranch] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
@@ -223,46 +224,56 @@ export function SettingsView({
 
   // Fetch unified branch & clinic settings from Supabase on mount / branch switch
   useEffect(() => {
+    let cancelled = false;
     if (effectiveClinicId) {
       setEdits({});
-      fetchUnifiedClinicSettings(effectiveClinicId, effectiveLocationId, adminPin).then((res) => {
-        if (res.success && res.settings) {
-          const s = res.settings;
-          const isSingle = !clinicLocations || clinicLocations.length <= 1;
-          const patch: Partial<AppConfig> = {
-            clinic_name: s.clinic_name || '',
-            clinic_phone: s.clinic_phone || '',
-            clinic_address: s.clinic_address || '',
-            logo_url: s.clinic_logo_url || '',
-            branch_name: s.branch_name || '',
-            branch_phone: s.branch_phone || (isSingle ? s.clinic_phone : '') || '',
-            branch_address: s.branch_address || (isSingle ? s.clinic_address : '') || '',
-            branch_landmark: s.branch_landmark || '',
-            branch_logo_url: s.branch_logo_url || '',
-            daily_quota: s.daily_quota ?? 40,
-            slot_duration_mins: s.slot_duration_mins ?? 15,
-            rx_template_url: s.pad_template_url || '',
-            rx_template_enabled: Boolean(s.is_custom_pad_active),
-            rx_template_print_bg: s.print_bg_graphic !== false,
-            rx_footer_text: s.rx_footer_text || '',
-            allow_quota_override: s.allow_quota_override ?? true,
-            auto_move_unattended: s.auto_move_unattended ?? false,
-            require_doctor_pin: s.require_doctor_pin_for_rx ?? true,
-            pin_lock_timeout_mins: String(s.pin_autolock_minutes ?? 10),
-            enable_whatsapp_autoresponder: s.whatsapp_enabled ?? true,
-            auto_deduct_inventory: s.pharmacy_realtime_stock ?? true,
-            default_reorder_threshold: s.pharmacy_expiry_threshold_days ?? 60,
-          };
-          if (s.rx_calibrations) {
-            patch.rx_template_fields =
-              typeof s.rx_calibrations === 'string'
-                ? s.rx_calibrations
-                : JSON.stringify(s.rx_calibrations);
+      setIsLoadingBranch(true);
+      fetchUnifiedClinicSettings(effectiveClinicId, effectiveLocationId, adminPin)
+        .then((res) => {
+          if (cancelled) return;
+          if (res.success && res.settings) {
+            const s = res.settings;
+            const isSingle = !clinicLocations || clinicLocations.length <= 1;
+            const patch: Partial<AppConfig> = {
+              clinic_name: s.clinic_name || '',
+              clinic_phone: s.clinic_phone || '',
+              clinic_address: s.clinic_address || '',
+              logo_url: s.clinic_logo_url || '',
+              branch_name: s.branch_name || '',
+              branch_phone: s.branch_phone || (isSingle ? s.clinic_phone : '') || '',
+              branch_address: s.branch_address || (isSingle ? s.clinic_address : '') || '',
+              branch_landmark: s.branch_landmark || '',
+              branch_logo_url: s.branch_logo_url || '',
+              daily_quota: s.daily_quota ?? 40,
+              slot_duration_mins: s.slot_duration_mins ?? 15,
+              rx_template_url: s.pad_template_url || '',
+              rx_template_enabled: Boolean(s.is_custom_pad_active),
+              rx_template_print_bg: s.print_bg_graphic !== false,
+              rx_footer_text: s.rx_footer_text || '',
+              allow_quota_override: s.allow_quota_override ?? true,
+              auto_move_unattended: s.auto_move_unattended ?? false,
+              require_doctor_pin: s.require_doctor_pin_for_rx ?? true,
+              pin_lock_timeout_mins: String(s.pin_autolock_minutes ?? 10),
+              enable_whatsapp_autoresponder: s.whatsapp_enabled ?? true,
+              auto_deduct_inventory: s.pharmacy_realtime_stock ?? true,
+              default_reorder_threshold: s.pharmacy_expiry_threshold_days ?? 60,
+            };
+            if (s.rx_calibrations) {
+              patch.rx_template_fields =
+                typeof s.rx_calibrations === 'string'
+                  ? s.rx_calibrations
+                  : JSON.stringify(s.rx_calibrations);
+            }
+            setBaseClinicConfig(patch);
           }
-          setBaseClinicConfig(patch);
-        }
-      });
+        })
+        .finally(() => {
+          if (!cancelled) setIsLoadingBranch(false);
+        });
     }
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveClinicId, effectiveLocationId, adminPin]);
 
@@ -537,80 +548,10 @@ export function SettingsView({
       transition={{ duration: 0.25 }}
       className={`space-y-6 ${isMobile ? 'pb-24' : 'pb-6'}`}
     >
-      <EcgActionLoader isLoading={isSaving} text="Saving configuration..." />
-
-      <div className="bg-white rounded-2xl border border-[#ECEEF2] p-6 sm:p-8 shadow-2xs flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-        <div className="min-w-0 flex-1">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-            Clinic Configuration • {activeCategory}
-          </span>
-          <div className="mt-1.5 flex items-center gap-2.5 flex-wrap">
-            <h2 className="text-base sm:text-lg font-semibold text-[#16191E] truncate">
-              Clinic Settings &amp; Operational Controls
-            </h2>
-            {hasUnsavedChanges && (
-              <motion.span
-                initial={{ scale: 0.8, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200/80 whitespace-nowrap"
-              >
-                {changedKeys.length} unsaved
-              </motion.span>
-            )}
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Configure clinic profile, custom prescription layout, branch locations, and automation rules.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-shrink-0 self-start lg:self-auto flex-wrap">
-          {hasUnsavedChanges && (
-            <button
-              type="button"
-              onClick={handleDiscard}
-              className="flex items-center gap-1.5 text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 px-4 py-2 rounded-full transition cursor-pointer flex-shrink-0 whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5 flex-shrink-0" />
-              <span className="whitespace-nowrap">Discard</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            className="flex items-center gap-1.5 text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/50 px-4 py-2 rounded-full transition cursor-pointer flex-shrink-0 whitespace-nowrap"
-            title="Reset to default settings"
-          >
-            <RotateCcw className="w-3.5 h-3.5 flex-shrink-0" />
-            <span className="hidden sm:inline whitespace-nowrap">Defaults</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={isSaving || !hasUnsavedChanges}
-            className={`flex items-center gap-1.5 text-xs font-medium px-5 py-2 rounded-full transition cursor-pointer flex-shrink-0 whitespace-nowrap ${hasUnsavedChanges
-                ? 'bg-[#2563EB] hover:bg-blue-700 text-white shadow-2xs'
-                : isSaved
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-              }`}
-          >
-            {isSaving ? (
-              <svg className="w-4 h-3 text-white overflow-visible flex-shrink-0 animate-ecg-glow" viewBox="0 0 160 80" fill="none">
-                <path d="M10 40 H45 L55 22 L65 58 L75 10 L88 70 L98 32 L106 44 L114 40 H150" stroke="white" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" className="animate-ecg-draw" />
-              </svg>
-            ) : isSaved ? (
-              <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
-            ) : (
-              <Save className="w-3.5 h-3.5 flex-shrink-0" />
-            )}
-            <span className="whitespace-nowrap">
-              {isSaving ? 'Saving...' : isSaved ? 'Saved' : hasUnsavedChanges ? `Save Changes (${changedKeys.length})` : 'Save Changes'}
-            </span>
-          </button>
-        </div>
-      </div>
+      <EcgActionLoader
+        isLoading={isSaving || isLoadingBranch}
+        text={isSaving ? 'Saving configuration...' : 'Loading branch settings...'}
+      />
 
       <div className="relative w-full">
         {canScrollLeft && (
@@ -920,7 +861,12 @@ export function SettingsView({
           transition={{ duration: 0.16, ease: 'easeOut' }}
           className="pt-2"
         >
-          <DoctorScheduleHolidayManager />
+          <DoctorScheduleHolidayManager
+            key={currentLocation?.id || 'default'}
+            locationId={currentLocation?.id}
+            clinicId={clinicId}
+            branchName={currentLocation?.branch_name}
+          />
         </motion.div>
       )}
 
@@ -932,6 +878,7 @@ export function SettingsView({
           className="pt-2"
         >
           <PrescriptionTemplateCalibrator
+            key={currentLocation?.id || 'default'}
             templateUrl={formData.rx_template_url || ''}
             enabled={Boolean(formData.rx_template_enabled)}
             printBg={formData.rx_template_print_bg !== false}
@@ -990,6 +937,43 @@ export function SettingsView({
             </div>
           </motion.div>
         )}
+
+      <AnimatePresence>
+        {(hasUnsavedChanges || isSaving) && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+            className="sticky bottom-4 z-40 flex justify-center pointer-events-none"
+          >
+            <div className="pointer-events-auto bg-white/95 backdrop-blur-md border border-slate-200 shadow-lg rounded-2xl px-4 py-2.5 flex items-center gap-3 sm:gap-4">
+              <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                {changedKeys.length} unsaved {changedKeys.length === 1 ? 'change' : 'changes'}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDiscard}
+                  disabled={isSaving}
+                  className="px-3.5 py-1.5 rounded-xl text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={isSaving || !hasUnsavedChanges}
+                  className="inline-flex items-center gap-1.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium px-4 py-1.5 rounded-xl transition cursor-pointer shadow-2xs disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isSaving ? 'Saving...' : `Save Changes (${changedKeys.length})`}</span>
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }
