@@ -383,7 +383,7 @@ export function PatientSlotBookingPortal({
       if (!isPM || hourPart === 12) {
         if (hourPart === 12) afternoon.push(slot);
         else morning.push(slot);
-      } else if (hourPart < 5) {
+      } else if (hourPart < 4) {
         afternoon.push(slot);
       } else {
         evening.push(slot);
@@ -864,7 +864,7 @@ export function PatientSlotBookingPortal({
                 {groupedSlots.afternoon.length > 0 && (
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                      Afternoon (12:00 PM – 5:00 PM)
+                      Afternoon (12:00 PM – 4:00 PM)
                     </span>
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                       {groupedSlots.afternoon.map((slot) => {
@@ -893,7 +893,7 @@ export function PatientSlotBookingPortal({
                 {groupedSlots.evening.length > 0 && (
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                      Evening (5:00 PM – 8:00 PM)
+                      Evening (4:00 PM – 8:00 PM)
                     </span>
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                       {groupedSlots.evening.map((slot) => {

@@ -755,6 +755,14 @@ export function DoctorScheduleHolidayManager({
               <span className="text-xs text-slate-400">
                 {activeDaysCount} open days • {totalWeeklyCapacity} visits/week
               </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    activeDaysCount > 0 ? 'bg-blue-500' : 'bg-slate-400'
+                  }`}
+                />
+                {activeDaysCount > 0 ? 'Custom Branch Schedule' : 'Using Clinic Default'}
+              </span>
             </div>
 
             <div className="flex items-center gap-2 self-start sm:self-auto">

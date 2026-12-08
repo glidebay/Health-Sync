@@ -389,8 +389,8 @@ export function SettingsView({
         if (meta.key === 'slot_duration_mins') {
           return {
             ...meta,
-            name: `Slot Duration (${branchTitle})`,
-            description: `Consultation slot duration for queue scheduling at ${branchTitle}.`,
+            name: `Default Clinic Slot Duration (${branchTitle})`,
+            description: `Clinic-wide fallback slot duration at ${branchTitle}; overridden per branch/day by Shifts & Holidays.`,
           };
         }
       } else {

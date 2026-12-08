@@ -2527,15 +2527,21 @@ Deno.serve(async (req) => {
         if (selectedId.startsWith("slot_")) {
           const idx = parseInt(selectedId.replace("slot_", ""), 10);
           chosenSlot = cachedSlots[idx];
-        } else {
-          const typedNum = parseInt(rawText, 10);
+        } else if (/^\d+$/.test(rawText.trim())) {
+          const typedNum = parseInt(rawText.trim(), 10);
           if (typedNum && cachedSlots[typedNum - 1]) {
             chosenSlot = cachedSlots[typedNum - 1];
-          } else {
-            chosenSlot = cachedSlots.find(
-              (s) => s.time_str.toLowerCase() === textLower || textLower.includes(s.time_str.toLowerCase())
-            );
           }
+        } else {
+          const normalizeTime = (t: string) => t.toLowerCase().replace(/\s+/g, "").replace(/^0/, "");
+          const targetTime = normalizeTime(rawText);
+          chosenSlot = cachedSlots.find((s) => {
+            const slotNorm = normalizeTime(s.time_str);
+            return (
+              slotNorm === targetTime ||
+              slotNorm.replace(/(am|pm)$/i, "") === targetTime.replace(/(am|pm)$/i, "")
+            );
+          });
         }
 
         if (!chosenSlot) {

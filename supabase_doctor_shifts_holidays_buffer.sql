@@ -54,7 +54,7 @@ ALTER TABLE public.daily_schedules
 CREATE UNIQUE INDEX IF NOT EXISTS idx_daily_schedules_doc_date
   ON public.daily_schedules (doctor_id, date);
 
--- 4. Update get_doctor_available_slots (Set-based generate_series — zero WHILE loops)
+-- 4. Update get_doctor_available_slots to respect buffer_mins + doctor_schedules + daily_schedules
 CREATE OR REPLACE FUNCTION public.get_doctor_available_slots(
   p_doctor_id uuid,
   p_date date
@@ -69,6 +69,8 @@ DECLARE
   v_day_of_week int;
   v_shift RECORD;
   v_override RECORD;
+  v_start_time time := '09:00:00'::time;
+  v_end_time time := '19:00:00'::time;
   v_slot_duration int;
   v_buffer int := 0;
   v_quota int;
@@ -78,6 +80,7 @@ DECLARE
   v_slots jsonb := '[]'::jsonb;
   v_total_slots int := 0;
   v_available_count int := 0;
+  v_has_custom_shift boolean := false;
 BEGIN
   v_day_of_week := EXTRACT(DOW FROM p_date);
 
@@ -100,28 +103,34 @@ BEGIN
   WHERE doctor_id = p_doctor_id AND day_of_week = v_day_of_week
   LIMIT 1;
 
-  IF FOUND AND COALESCE(v_shift.is_active, true) = false THEN
-    RETURN jsonb_build_object(
-      'is_holiday', true,
-      'reason', 'Doctor is not scheduled on this day of the week.',
-      'slots', '[]'::jsonb,
-      'available_count', 0
-    );
+  IF FOUND THEN
+    v_has_custom_shift := true;
+    IF COALESCE(v_shift.is_active, true) = false THEN
+      RETURN jsonb_build_object(
+        'is_holiday', true,
+        'reason', 'Doctor is not scheduled on this day of the week.',
+        'slots', '[]'::jsonb,
+        'available_count', 0
+      );
+    END IF;
+    v_start_time := COALESCE(v_shift.start_time, '09:00:00'::time);
+    v_end_time := COALESCE(v_shift.end_time, '19:00:00'::time);
   END IF;
 
-  IF NOT FOUND THEN
-    v_shift.start_time := '09:00:00'::time;
-    v_shift.end_time := '19:00:00'::time;
-    v_shift.slot_duration_mins := 15;
-    v_shift.buffer_mins := 0;
-  END IF;
-
-  SELECT COALESCE(value::int, 15) INTO v_slot_duration
+  -- Clinic-wide fallback from app_config, overridden by branch/day shift if present
+  SELECT CASE WHEN value ~ '^\d+$' THEN value::int ELSE 15 END
+  INTO v_slot_duration
   FROM public.app_config
-  WHERE key = 'slot_duration_mins';
+  WHERE key = 'slot_duration_mins'
+  LIMIT 1;
 
-  v_slot_duration := GREATEST(5, COALESCE(v_shift.slot_duration_mins, v_slot_duration, 15));
-  v_buffer := GREATEST(0, COALESCE(v_shift.buffer_mins, 0));
+  IF v_has_custom_shift THEN
+    v_slot_duration := GREATEST(5, COALESCE(v_shift.slot_duration_mins, v_slot_duration, 15));
+    v_buffer := GREATEST(0, COALESCE(v_shift.buffer_mins, 0));
+  ELSE
+    v_slot_duration := GREATEST(5, COALESCE(v_slot_duration, 15));
+    v_buffer := 0;
+  END IF;
 
   IF v_override.quota_override IS NOT NULL AND v_override.quota_override > 0 THEN
     v_quota := v_override.quota_override;
@@ -136,8 +145,8 @@ BEGIN
     AND (scheduled_time AT TIME ZONE 'Asia/Kolkata')::date = p_date
     AND status NOT IN ('Cancelled', 'Reallocated');
 
-  v_shift_start_ts := (p_date::text || ' ' || COALESCE(v_shift.start_time, '09:00:00'::time)::text || ' Asia/Kolkata')::timestamptz;
-  v_shift_end_ts := (p_date::text || ' ' || COALESCE(v_shift.end_time, '19:00:00'::time)::text || ' Asia/Kolkata')::timestamptz;
+  v_shift_start_ts := (p_date::text || ' ' || v_start_time::text || ' Asia/Kolkata')::timestamptz;
+  v_shift_end_ts := (p_date::text || ' ' || v_end_time::text || ' Asia/Kolkata')::timestamptz;
 
   -- Single set-based query: generates all slots, checks interval overlap & past status with zero loops
   WITH slot_series AS (
@@ -186,6 +195,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'is_holiday', false,
+    'is_custom_schedule', v_has_custom_shift,
     'doctor_id', p_doctor_id,
     'date', p_date,
     'daily_quota', v_quota,

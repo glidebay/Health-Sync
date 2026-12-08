@@ -264,10 +264,10 @@ export const SETTINGS_METADATA: ParameterMetadata[] = [
   },
   {
     key: 'slot_duration_mins',
-    name: 'Consultation Slot Duration',
+    name: 'Default Clinic Slot Duration (mins)',
     category: 'Doctor & Quota Controls',
     paramType: 'Functional Parameter',
-    description: 'Estimated time allocated per patient appointment slot for queue scheduling calculations.',
+    description: 'Clinic-wide fallback slot duration; overridden per branch/day by Shifts & Holidays.',
     uiWidget: 'select',
     options: [10, 15, 20, 30],
     target: 'app_config.slot_duration_mins',

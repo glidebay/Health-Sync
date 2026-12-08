@@ -1322,9 +1322,9 @@ export async function registerWalkinPatientDb(params: {
       targetDoctorId = doctorData && doctorData.length > 0 ? doctorData[0].id : null;
     }
 
-    // Attempt RPC register_walk_in_patient first (exact 12-param SQL signature)
+    // Attempt RPC register_walk_in_patient (try 12-param signature, then 7-param slot-position signature)
     try {
-      const { data: rpcData, error: rpcError } = await supabase.rpc('register_walk_in_patient', {
+      let rpcRes = await supabase.rpc('register_walk_in_patient', {
         p_clinic_id: params.clinicId || null,
         p_location_id: params.locationId || null,
         p_doctor_id: targetDoctorId,
@@ -1339,10 +1339,32 @@ export async function registerWalkinPatientDb(params: {
         p_scheduled_time: null,
       });
 
+      if (rpcRes.error) {
+        const fallback7 = await supabase.rpc('register_walk_in_patient', {
+          p_full_name: cleanName,
+          p_phone_number: patientPhone,
+          p_doctor_id: targetDoctorId,
+          p_age: params.age,
+          p_gender: params.gender,
+          p_priority: params.priority || 'Normal',
+          p_preferred_time: null,
+        });
+        if (!fallback7.error) {
+          rpcRes = fallback7;
+        }
+      }
+
+      const rpcData = rpcRes.data;
+      const rpcError = rpcRes.error;
+
       if (!rpcError && rpcData && rpcData.success !== false) {
-        const rawToken = rpcData.token_number ?? rpcData.queue_token_no ?? rpcData.fifo_token_no ?? 1;
+        const rawToken = rpcData.token_display || rpcData.token_number || rpcData.queue_token_no || rpcData.fifo_token_no || 1;
         const tokenDisplay = typeof rawToken === 'string' && rawToken.startsWith('P') ? rawToken : `P${String(rawToken).padStart(3, '0')}`;
-        const bookingTime = new Date().toISOString();
+        const numericToken =
+          typeof rpcData.queue_token_no === 'number'
+            ? rpcData.queue_token_no
+            : parseInt(String(rawToken).replace(/\D/g, ''), 10) || 1;
+        const bookingTime = rpcData.scheduled_time || new Date().toISOString();
         return {
           success: true,
           id: rpcData.appointment_id,
@@ -1352,10 +1374,10 @@ export async function registerWalkinPatientDb(params: {
           gender: (params.gender as any) || 'Male',
           phone: patientPhone,
           status: normalizePatientStatus(rpcData.status || 'Waiting'),
-          time: rpcData.slot_time || rpcData.assigned_slot || new Date(bookingTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+          time: rpcData.allocated_slot || rpcData.slot_time || rpcData.assigned_slot || new Date(bookingTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
           tokenNumber: tokenDisplay,
-          queueTokenNo: typeof rawToken === 'number' ? rawToken : parseInt(rawToken, 10) || 1,
-          patientNumber: rpcData.patient_number || (typeof rawToken === 'number' ? rawToken : 1),
+          queueTokenNo: numericToken,
+          patientNumber: rpcData.patient_number || numericToken,
           displayId: rpcData.display_id || tokenDisplay,
           priority: (params.priority as any) || 'Normal',
           scheduledTime: bookingTime,
@@ -2194,7 +2216,8 @@ export async function fetchInventoryFromDb(
     const effectiveLocationId =
       locationId ||
       (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_location_id') || undefined : undefined);
-    const effectiveDoctorId = loggedDoctorId || getDoctorSessionLocal()?.doctorId;
+    const rawDocId = loggedDoctorId || getDoctorSessionLocal()?.doctorId;
+    const effectiveDoctorId = rawDocId && rawDocId.trim().toLowerCase() !== 'admin' ? rawDocId : undefined;
 
     // Primary: Unified clinic & branch-scoped pharmacy stocks RPC
     try {
@@ -4196,6 +4219,7 @@ export async function markThreadUrgentInDb(phoneNumber: string): Promise<boolean
 // ============================================================================
 
 function getActiveScopeDefaults(clinicId?: string, locationId?: string, loggedDoctorId?: string) {
+  const rawDocId = loggedDoctorId || getDoctorSessionLocal()?.doctorId;
   return {
     clinicId:
       clinicId ||
@@ -4203,7 +4227,7 @@ function getActiveScopeDefaults(clinicId?: string, locationId?: string, loggedDo
     locationId:
       locationId ||
       (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_location_id') || undefined : undefined),
-    loggedDoctorId: loggedDoctorId || getDoctorSessionLocal()?.doctorId,
+    loggedDoctorId: rawDocId && rawDocId.trim().toLowerCase() !== 'admin' ? rawDocId : undefined,
   };
 }
 

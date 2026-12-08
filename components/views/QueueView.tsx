@@ -155,7 +155,32 @@ export function QueueView({
   }, [dbPatients, queue, effectiveDoctorId]);
 
   const currentPatients = useMemo(() => {
-    return rawPatients.filter((p) => p.status !== 'Cancelled' && p.status !== 'Completed');
+    const parseSlotMinutes = (t?: string): number => {
+      if (!t) return Number.MAX_SAFE_INTEGER;
+      const m = t.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+      if (!m) return Number.MAX_SAFE_INTEGER;
+      let h = parseInt(m[1], 10);
+      const mins = parseInt(m[2], 10);
+      const period = (m[3] || '').toUpperCase();
+      if (period === 'PM' && h < 12) h += 12;
+      if (period === 'AM' && h === 12) h = 0;
+      return h * 60 + mins;
+    };
+
+    return rawPatients
+      .filter((p) => p.status !== 'Cancelled' && p.status !== 'Completed')
+      .slice()
+      .sort((a, b) => {
+        const aUrgent = a.priority === 'Urgent' ? 0 : 1;
+        const bUrgent = b.priority === 'Urgent' ? 0 : 1;
+        if (aUrgent !== bUrgent) return aUrgent - bUrgent;
+
+        const aMins = parseSlotMinutes(a.time);
+        const bMins = parseSlotMinutes(b.time);
+        if (aMins !== bMins) return aMins - bMins;
+
+        return (a.queueTokenNo ?? Number.MAX_SAFE_INTEGER) - (b.queueTokenNo ?? Number.MAX_SAFE_INTEGER);
+      });
   }, [rawPatients]);
 
   const totalPages = Math.max(1, Math.ceil(currentPatients.length / itemsPerPage));
