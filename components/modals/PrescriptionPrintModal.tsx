@@ -78,7 +78,7 @@ function printIsolatedPrescription(params: {
     .map((p, idx) => {
       const cleanDosage = p.dosage ? p.dosage.replace(/^\+\s*/, '') : '';
       const sig = cleanDosage ? `<div style="font-size: 11px; color: #2563EB; font-weight: 600; padding-left: 12px; margin-top: 2px;">Sig: ${cleanDosage}</div>` : '';
-      const inst = p.instructions ? `<div style="font-size: 10px; color: #666; font-style: italic; padding-left: 12px;">${p.instructions}</div>` : '';
+      const inst = p.instructions ? `<div style="font-size: 10px; color: #666; font-style: ; padding-left: 12px;">${p.instructions}</div>` : '';
       return `
         <div style="margin-bottom: 8px;">
           <div style="display: flex; justify-content: space-between; align-items: baseline;">
@@ -262,7 +262,7 @@ export function PrescriptionPrintModal({
           setLiveBranchConfig(freshCfg);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       cancelled = true;
@@ -682,14 +682,14 @@ export function PrescriptionPrintModal({
                             </div>
                           )}
                           {p.instructions && (
-                            <div className="text-[10px] text-gray-500 italic pl-3">
+                            <div className="text-[10px] text-gray-500  pl-3">
                               {p.instructions}
                             </div>
                           )}
                         </div>
                       ))
                     ) : (
-                      <p className="italic text-xs text-gray-400">No medication prescribed during this visit.</p>
+                      <p className=" text-xs text-gray-400">No medication prescribed during this visit.</p>
                     )}
                   </div>
                 )}
@@ -834,7 +834,7 @@ export function PrescriptionPrintModal({
                       ))}
                     </ul>
                   ) : (
-                    <p className="italic text-xs text-[#8A909D]">No medication prescribed during this visit.</p>
+                    <p className=" text-xs text-[#8A909D]">No medication prescribed during this visit.</p>
                   )}
                 </div>
 

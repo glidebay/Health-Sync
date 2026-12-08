@@ -47,6 +47,7 @@ import {
   checkShiftOverlap,
 } from '@/lib/scheduleHolidayService';
 import { getDoctors } from '@/lib/supabaseService';
+import EcgActionLoader from '@/components/loading/EcgActionLoader';
 
 function formatTime12h(hhmm?: string): string {
   if (!hhmm || !hhmm.includes(':')) return hhmm || '';
@@ -80,7 +81,21 @@ function getTimeOptions(currentValue?: string): { value: string; label: string }
 }
 import { DbDoctor } from '@/types/database';
 
-export function DoctorScheduleHolidayManager() {
+interface DoctorScheduleHolidayManagerProps {
+  locationId?: string;
+  clinicId?: string;
+  branchName?: string;
+}
+
+export function DoctorScheduleHolidayManager({
+  locationId,
+  clinicId,
+  branchName,
+}: DoctorScheduleHolidayManagerProps) {
+  const effectiveLocationId =
+    locationId ||
+    (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_location_id') || undefined : undefined);
+
   const [activeTab, setActiveTab] = useState<'shifts' | 'calendar' | 'overrides'>('shifts');
   const [selectedDayFilter, setSelectedDayFilter] = useState<number | 'all'>(() => {
     const jsDay = new Date().getDay();
@@ -95,6 +110,7 @@ export function DoctorScheduleHolidayManager() {
   const [doctors, setDoctors] = useState<DbDoctor[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [hasUnsavedShifts, setHasUnsavedShifts] = useState(false);
 
   const [currentMonth, setCurrentMonth] = useState<Date>(() => {
     const now = new Date();
@@ -157,26 +173,32 @@ export function DoctorScheduleHolidayManager() {
     setIsLoading(true);
     try {
       const [shiftsData, holidaysData, overridesData, docsData] = await Promise.all([
-        fetchWeeklyShifts(),
-        fetchClinicHolidays(),
-        fetchQuotaOverrides(),
-        getDoctors(),
+        fetchWeeklyShifts(effectiveLocationId),
+        fetchClinicHolidays(effectiveLocationId),
+        fetchQuotaOverrides(effectiveLocationId),
+        getDoctors(clinicId, effectiveLocationId),
       ]);
 
       setWeeklySchedule(shiftsData);
+      setHasUnsavedShifts(false);
       setHolidays(holidaysData);
       setQuotaOverrides(overridesData);
       setDoctors(docsData);
+      setOverrideDoctorFilter('all');
 
-      if (docsData.length > 0 && !overrideFormDoctorId) {
-        setOverrideFormDoctorId(docsData[0].id);
+      if (docsData.length > 0) {
+        setOverrideFormDoctorId((prev) =>
+          prev && docsData.some((d) => d.id === prev) ? prev : docsData[0].id
+        );
+      } else {
+        setOverrideFormDoctorId('');
       }
     } catch (err) {
       console.warn('Error loading schedule & holiday data:', err);
     } finally {
       setIsLoading(false);
     }
-  }, [overrideFormDoctorId]);
+  }, [effectiveLocationId, clinicId]);
 
   useEffect(() => {
     loadInitialData();
@@ -195,6 +217,7 @@ export function DoctorScheduleHolidayManager() {
   }, [weeklySchedule]);
 
   const handleToggleDay = (dayOfWeek: number) => {
+    setHasUnsavedShifts(true);
     setWeeklySchedule((prev) =>
       prev.map((day) =>
         day.dayOfWeek === dayOfWeek ? { ...day, isEnabled: !day.isEnabled } : day
@@ -207,6 +230,7 @@ export function DoctorScheduleHolidayManager() {
     shiftId: string,
     updates: Partial<DoctorShift>
   ) => {
+    setHasUnsavedShifts(true);
     setWeeklySchedule((prev) =>
       prev.map((day) => {
         if (day.dayOfWeek !== dayOfWeek) return day;
@@ -219,31 +243,59 @@ export function DoctorScheduleHolidayManager() {
   };
 
   const handleAddShift = (dayOfWeek: number) => {
+    setHasUnsavedShifts(true);
     setWeeklySchedule((prev) =>
       prev.map((day) => {
         if (day.dayOfWeek !== dayOfWeek) return day;
-        const count = day.shifts.length;
+
+        const presets = [
+          { key: 'morning', name: 'Morning OPD', startTime: '09:00', endTime: '13:00' },
+          { key: 'afternoon', name: 'Afternoon OPD', startTime: '14:00', endTime: '16:30' },
+          { key: 'evening', name: 'Evening Clinic', startTime: '16:30', endTime: '20:00' },
+        ];
+
+        const availablePreset = presets.find((preset) => {
+          const nameTaken = day.shifts.some((s) =>
+            s.name.toLowerCase().includes(preset.key)
+          );
+          const timeOverlaps = checkShiftOverlap(
+            { startTime: preset.startTime, endTime: preset.endTime },
+            day.shifts
+          );
+          return !nameTaken && !timeOverlaps;
+        });
+
+        const fallbackStart = !checkShiftOverlap(
+          { startTime: '20:00', endTime: '22:00' },
+          day.shifts
+        )
+          ? { startTime: '20:00', endTime: '22:00' }
+          : { startTime: '07:00', endTime: '09:00' };
+
+        const chosen = availablePreset || {
+          name: `Session ${day.shifts.length + 1}`,
+          ...fallbackStart,
+        };
+
         const newShift: DoctorShift = {
           id: `${day.dayName.toLowerCase().slice(0, 3)}-${Date.now()}`,
-          name:
-            count === 0
-              ? 'Morning OPD'
-              : count === 1
-                ? 'Afternoon OPD'
-                : count === 2
-                  ? 'Evening Clinic'
-                  : `Session ${count + 1}`,
-          startTime: count === 0 ? '09:00' : count === 1 ? '14:00' : count === 2 ? '16:30' : '17:00',
-          endTime: count === 0 ? '13:00' : count === 1 ? '16:30' : '20:00',
+          name: chosen.name,
+          startTime: chosen.startTime,
+          endTime: chosen.endTime,
           slotDurationMins: 15,
           bufferMins: 5,
         };
-        return { ...day, shifts: [...day.shifts, newShift] };
+
+        const updatedShifts = [...day.shifts, newShift].sort((a, b) =>
+          a.startTime.localeCompare(b.startTime)
+        );
+        return { ...day, shifts: updatedShifts };
       })
     );
   };
 
   const handleRemoveShift = (dayOfWeek: number, shiftId: string) => {
+    setHasUnsavedShifts(true);
     setWeeklySchedule((prev) =>
       prev.map((day) => {
         if (day.dayOfWeek !== dayOfWeek) return day;
@@ -275,9 +327,10 @@ export function DoctorScheduleHolidayManager() {
     }
 
     setIsSaving(true);
-    const res = await saveWeeklyShifts(weeklySchedule);
+    const res = await saveWeeklyShifts(weeklySchedule, effectiveLocationId, clinicId);
     setIsSaving(false);
     if (res.success) {
+      setHasUnsavedShifts(false);
       showToast('success', 'Weekly clinic hours saved.');
     } else {
       showToast('error', res.error || 'Could not save weekly hours.');
@@ -287,7 +340,8 @@ export function DoctorScheduleHolidayManager() {
   const handleResetShiftsToDefault = () => {
     if (window.confirm('Reset weekly hours back to default (Mon–Fri Morning, Afternoon & Evening; Sat open; Sun closed)?')) {
       setWeeklySchedule(DEFAULT_WEEKLY_SCHEDULE);
-      saveWeeklyShifts(DEFAULT_WEEKLY_SCHEDULE);
+      setHasUnsavedShifts(false);
+      saveWeeklyShifts(DEFAULT_WEEKLY_SCHEDULE, effectiveLocationId, clinicId);
       showToast('success', 'Weekly hours reset to default.');
     }
   };
@@ -443,7 +497,7 @@ export function DoctorScheduleHolidayManager() {
 
     setHolidays(updatedList);
     setIsHolidayModalOpen(false);
-    const res = await saveClinicHolidays(updatedList);
+    const res = await saveClinicHolidays(updatedList, effectiveLocationId, clinicId);
     if (res.success) {
       showToast('success', editingHoliday ? 'Holiday updated successfully.' : 'New holiday added to clinic calendar.');
     } else {
@@ -455,7 +509,7 @@ export function DoctorScheduleHolidayManager() {
     const updated = holidays.filter((h) => h.id !== hol.id);
     setHolidays(updated);
     setHolidayToDelete(null);
-    const res = await saveClinicHolidays(updated);
+    const res = await saveClinicHolidays(updated, effectiveLocationId, clinicId);
     if (res.success) {
       showToast('success', `Holiday "${hol.name}" removed from calendar.`);
     } else {
@@ -525,7 +579,7 @@ export function DoctorScheduleHolidayManager() {
 
     setQuotaOverrides(updatedList);
     setIsOverrideModalOpen(false);
-    const res = await saveQuotaOverrides(updatedList);
+    const res = await saveQuotaOverrides(updatedList, effectiveLocationId, clinicId);
     if (res.success) {
       showToast('success', editingOverride ? 'Quota override updated.' : `Date quota overridden for ${doctorName}.`);
     } else {
@@ -537,7 +591,7 @@ export function DoctorScheduleHolidayManager() {
     const updated = quotaOverrides.filter((o) => o.id !== ovr.id);
     setQuotaOverrides(updated);
     setOverrideToDelete(null);
-    const res = await saveQuotaOverrides(updated);
+    const res = await saveQuotaOverrides(updated, effectiveLocationId, clinicId);
     if (res.success) {
       showToast('success', `Quota override for ${ovr.doctorName} on ${ovr.date} removed.`);
     } else {
@@ -547,6 +601,16 @@ export function DoctorScheduleHolidayManager() {
 
   return (
     <div className="space-y-4">
+      <EcgActionLoader
+        isLoading={isLoading || isSaving}
+        text={
+          isSaving
+            ? 'Saving schedule...'
+            : branchName
+              ? `Loading ${branchName} schedule...`
+              : 'Loading schedule...'
+        }
+      />
       <AnimatePresence>
         {toastMessage && (
           <motion.div
@@ -574,7 +638,7 @@ export function DoctorScheduleHolidayManager() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-              Clinic Schedule • {activeDaysCount} Open Days • {totalWeeklyCapacity} Appointments/Week
+              {branchName ? `${branchName} • ` : ''}{activeDaysCount} Open Days • {totalWeeklyCapacity} Appointments/Week
             </span>
             <h2 className="mt-1 text-base sm:text-lg font-semibold text-[#16191E]">
               Clinic Hours, Holidays &amp; Daily Limits
@@ -702,19 +766,6 @@ export function DoctorScheduleHolidayManager() {
               >
                 <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
                 <span>Reset</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveShifts}
-                disabled={isSaving}
-                className="inline-flex items-center gap-1.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium px-4 py-2 rounded-xl transition cursor-pointer shadow-2xs disabled:opacity-50"
-              >
-                {isSaving ? (
-                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <Check className="w-3.5 h-3.5" />
-                )}
-                <span>Save Hours</span>
               </button>
             </div>
           </div>
@@ -1794,6 +1845,25 @@ export function DoctorScheduleHolidayManager() {
           </div>
         )}
       </AnimatePresence>
+
+      {activeTab === 'shifts' && (hasUnsavedShifts || isSaving) && (
+        <div className="sticky bottom-4 z-40 flex justify-center pointer-events-none">
+          <div className="pointer-events-auto bg-white/95 backdrop-blur-md border border-slate-200 shadow-lg rounded-2xl px-4 py-2.5 flex items-center gap-4">
+            <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
+              Unsaved weekly hours
+            </span>
+            <button
+              type="button"
+              onClick={handleSaveShifts}
+              disabled={isSaving}
+              className="inline-flex items-center gap-1.5 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium px-4 py-1.5 rounded-xl transition cursor-pointer shadow-2xs disabled:opacity-50 whitespace-nowrap"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>{isSaving ? 'Saving...' : 'Save Hours'}</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

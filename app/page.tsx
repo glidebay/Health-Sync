@@ -2618,6 +2618,7 @@ function DashboardContent() {
                     </motion.div>
                   ) : (
                     <SettingsView
+                      key={currentLocation?.id || 'default'}
                       isMobile={isMobile}
                       onLogout={handleFullLogout}
                       searchQuery={searchQuery}
