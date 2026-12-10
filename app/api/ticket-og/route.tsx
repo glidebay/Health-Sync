@@ -129,7 +129,7 @@ export async function GET(req: Request) {
             </div>
           </div>
 
-          {/* Right Token  */}
+          {/* Right   */}
           <div
             style={{
               width: '250px',
