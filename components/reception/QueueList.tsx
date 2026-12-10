@@ -205,17 +205,13 @@ export function QueueList({
         const bUrgent = b.priority === 'Urgent' ? 0 : 1;
         if (aUrgent !== bUrgent) return aUrgent - bUrgent;
 
-        if (sortRule === 'vip first' || sortRule === 'vip_first') {
-          const aTok = a.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
-          const bTok = b.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
-          if (aTok !== bTok) return aTok - bTok;
-        }
+        const aTok = a.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+        const bTok = b.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+        if (aTok !== bTok) return aTok - bTok;
 
         const aMins = parseSlotMinutes(a.time);
         const bMins = parseSlotMinutes(b.time);
-        if (aMins !== bMins) return aMins - bMins;
-
-        return (a.queueTokenNo ?? Number.MAX_SAFE_INTEGER) - (b.queueTokenNo ?? Number.MAX_SAFE_INTEGER);
+        return aMins - bMins;
       });
   }, [rawPatients, config?.queue_sort_order]);
 
