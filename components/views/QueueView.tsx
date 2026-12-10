@@ -121,10 +121,10 @@ export function QueueView({
   }, [doctorId]);
 
   const effectiveDoctorId = useMemo(() => {
-    if (!isDoctorAdmin && doctorId) return doctorId;
+    if (doctorId) return doctorId;
     if (selectedDoctorFilter && selectedDoctorFilter !== 'all') return selectedDoctorFilter;
     return undefined;
-  }, [isDoctorAdmin, doctorId, selectedDoctorFilter]);
+  }, [doctorId, selectedDoctorFilter]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -223,17 +223,13 @@ export function QueueView({
         const bUrgent = b.priority === 'Urgent' ? 0 : 1;
         if (aUrgent !== bUrgent) return aUrgent - bUrgent;
 
-        if (sortRule === 'vip first' || sortRule === 'vip_first') {
-          const aTok = a.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
-          const bTok = b.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
-          if (aTok !== bTok) return aTok - bTok;
-        }
+        const aTok = a.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+        const bTok = b.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+        if (aTok !== bTok) return aTok - bTok;
 
         const aMins = parseSlotMinutes(a.time);
         const bMins = parseSlotMinutes(b.time);
-        if (aMins !== bMins) return aMins - bMins;
-
-        return (a.queueTokenNo ?? Number.MAX_SAFE_INTEGER) - (b.queueTokenNo ?? Number.MAX_SAFE_INTEGER);
+        return aMins - bMins;
       });
   }, [rawPatients, config?.queue_sort_order]);
 
@@ -284,7 +280,7 @@ export function QueueView({
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-            {isDoctorAdmin && doctors.length > 0 && (
+            {!doctorId && isDoctorAdmin && doctors.length > 0 && (
               <select
                 value={selectedDoctorFilter}
                 onChange={(e) => setSelectedDoctorFilter(e.target.value)}
