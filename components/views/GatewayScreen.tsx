@@ -11,6 +11,7 @@ import {
   Volume2,
   VolumeX,
   HeartPulse,
+  Building2,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { fetchClinicLocations } from '@/lib/supabaseService';
@@ -20,6 +21,7 @@ export interface ClinicOption {
   id: string;
   name: string;
   slug?: string | null;
+  logo_url?: string | null;
 }
 
 export interface GatewayPinSubmitPayload {
@@ -65,25 +67,51 @@ const TILE_POSITIONS: Array<[number, number]> = [
   [3, 3],
 ];
 
+const PRESET_CLINIC_STORAGE_KEY = 'healthsync_preset_clinic_slug';
+
+function detectSubdomainClinicSlug(): string {
+  if (typeof window === 'undefined') return '';
+  const host = window.location.hostname.toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+    host.endsWith('.vercel.app') ||
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.pages.dev')
+  ) {
+    return '';
+  }
+  const parts = host.split('.');
+  // e.g. aster-prime.healthsync.in (3+ parts) or aster-prime.localhost
+  if (parts.length >= 3 || (parts.length === 2 && parts[1] === 'localhost')) {
+    const sub = parts[0];
+    if (sub && !['www', 'app', 'healthsync', 'healthsync-amber'].includes(sub)) {
+      return sub;
+    }
+  }
+  return '';
+}
+
 export function GatewayScreen({
   onSubmitPin,
 }: GatewayScreenProps) {
+  const envClinicSlug = (process.env.NEXT_PUBLIC_CLINIC_SLUG || '').trim();
   const [step, setStep] = useState<GatewayStep>('clinic');
   const [testimonialIdx, setTestimonialIdx] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const [clinics, setClinics] = useState<ClinicOption[]>([]);
+  const [clinicCode, setClinicCode] = useState('');
+  const [isPresetClinicLocked, setIsPresetClinicLocked] = useState(Boolean(envClinicSlug));
   const [isLoadingClinics, setIsLoadingClinics] = useState(true);
   const [selectedClinic, setSelectedClinic] = useState<ClinicOption | null>(null);
-  const [isClinicOpen, setIsClinicOpen] = useState(false);
 
   const [branches, setBranches] = useState<DbClinicLocation[]>([]);
   const [isLoadingBranches, setIsLoadingBranches] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState<DbClinicLocation | null>(null);
   const [isBranchOpen, setIsBranchOpen] = useState(false);
 
-  const clinicDropRef = useRef<HTMLDivElement | null>(null);
   const branchDropRef = useRef<HTMLDivElement | null>(null);
 
   const [pin, setPin] = useState('');
@@ -100,64 +128,117 @@ export function GatewayScreen({
   const footerLineRef = useRef<HTMLParagraphElement | null>(null);
   const entrancePlayedRef = useRef(false);
 
-  // Load clinics from Supabase on mount
+  const resolveClinicBySlug = async (
+    rawSlug: string
+  ): Promise<{ clinic: ClinicOption; branches: DbClinicLocation[] } | null> => {
+    const cleanSlug = rawSlug.trim().toLowerCase();
+    if (!cleanSlug) return null;
+
+    // 1. Primary: secure single-clinic RPC (does not list other customer clinics)
+    try {
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('resolve_clinic_gateway', {
+        p_clinic_slug: cleanSlug,
+        p_clinic_id: null,
+      });
+      if (!rpcErr && rpcData?.found && rpcData?.clinic?.id) {
+        const clinicObj: ClinicOption = {
+          id: rpcData.clinic.id,
+          name: rpcData.clinic.name,
+          slug: rpcData.clinic.slug,
+          logo_url: rpcData.clinic.logo_url ?? null,
+        };
+        const branchList: DbClinicLocation[] = Array.isArray(rpcData.branches)
+          ? rpcData.branches
+          : [];
+        return { clinic: clinicObj, branches: branchList };
+      }
+    } catch {
+      // Fall back to exact-slug lookup if RPC is not deployed yet
+    }
+
+    // 2. Fallback: exact slug query (still never loads other clinics)
+    const { data: clinicRow, error } = await supabase
+      .from('clinics')
+      .select('id, name, slug')
+      .ilike('slug', cleanSlug)
+      .maybeSingle();
+
+    if (error || !clinicRow) return null;
+
+    const clinicObj: ClinicOption = {
+      id: clinicRow.id,
+      name: clinicRow.name,
+      slug: clinicRow.slug,
+    };
+    const branchList = await fetchClinicLocations(clinicObj.id);
+    return { clinic: clinicObj, branches: branchList };
+  };
+
+  // Resolve pre-set clinic on mount: env -> ?clinic= -> subdomain -> localStorage
   useEffect(() => {
     let active = true;
-    async function loadClinics() {
+    async function initPresetClinic() {
       setIsLoadingClinics(true);
       try {
-        const { data: clinicRows, error } = await supabase
-          .from('clinics')
-          .select('id, name, slug')
-          .order('name', { ascending: true });
+        const urlParams =
+          typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+        const querySlug = (urlParams?.get('clinic') || '').trim();
+        const subSlug = detectSubdomainClinicSlug();
+        const savedSlug =
+          typeof window !== 'undefined'
+            ? (localStorage.getItem(PRESET_CLINIC_STORAGE_KEY) || '').trim()
+            : '';
 
-        let list: ClinicOption[] = [];
-        if (!error && clinicRows && clinicRows.length > 0) {
-          list = clinicRows.map(
-            (c: { id: string; name: string; slug?: string | null }) => ({
-              id: c.id,
-              name: c.name,
-              slug: c.slug,
-            })
-          );
-        } else {
-          const locs = await fetchClinicLocations();
-          const map = new Map<string, ClinicOption>();
-          locs.forEach((l) => {
-            if (l.clinic_id && !map.has(l.clinic_id)) {
-              map.set(l.clinic_id, {
-                id: l.clinic_id,
-                name: l.clinic_name || l.branch_name,
-              });
-            }
-          });
-          list = Array.from(map.values());
+        const targetSlug = envClinicSlug || querySlug || subSlug || savedSlug;
+        if (!targetSlug) {
+          if (active) setStep('clinic');
+          return;
         }
 
-        if (active) {
-          setClinics(list);
-          if (list.length > 0) {
-            setSelectedClinic(list[0]);
+        const resolved = await resolveClinicBySlug(targetSlug);
+        if (!active) return;
+
+        if (resolved) {
+          setSelectedClinic(resolved.clinic);
+          setClinicCode(resolved.clinic.slug || targetSlug);
+          setBranches(resolved.branches);
+          setIsPresetClinicLocked(Boolean(envClinicSlug));
+          if (typeof window !== 'undefined' && (querySlug || subSlug || savedSlug)) {
+            localStorage.setItem(
+              PRESET_CLINIC_STORAGE_KEY,
+              (resolved.clinic.slug || targetSlug).toLowerCase()
+            );
           }
+          if (resolved.branches.length > 0) {
+            setSelectedBranch(resolved.branches[0]);
+            setStep('branch');
+          } else {
+            setSelectedBranch(null);
+            setStep('pin');
+          }
+        } else {
+          if (typeof window !== 'undefined' && savedSlug === targetSlug && !querySlug) {
+            localStorage.removeItem(PRESET_CLINIC_STORAGE_KEY);
+          }
+          setClinicCode(targetSlug);
+          setErrorMsg('Clinic code not found. Please check your clinic link or code.');
+          setStep('clinic');
         }
       } catch {
-        if (active) setClinics([]);
+        if (active) setStep('clinic');
       } finally {
         if (active) setIsLoadingClinics(false);
       }
     }
-    loadClinics();
+    initPresetClinic();
     return () => {
       active = false;
     };
-  }, []);
+  }, [envClinicSlug]);
 
   // Close dropdowns on outside click
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
-      if (clinicDropRef.current && !clinicDropRef.current.contains(e.target as Node)) {
-        setIsClinicOpen(false);
-      }
       if (branchDropRef.current && !branchDropRef.current.contains(e.target as Node)) {
         setIsBranchOpen(false);
       }
@@ -258,24 +339,38 @@ export function GatewayScreen({
     });
   }, []);
 
-  const handleClinicNext = async () => {
-    if (!selectedClinic) return;
+  const handleClinicNext = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const cleanCode = clinicCode.trim().toLowerCase();
+    if (!cleanCode) {
+      setErrorMsg('Please enter your clinic code.');
+      return;
+    }
     setErrorMsg('');
     setIsLoadingBranches(true);
     try {
-      const clinicBranches = await fetchClinicLocations(selectedClinic.id);
-      setBranches(clinicBranches);
-      if (clinicBranches.length > 0) {
-        setSelectedBranch(clinicBranches[0]);
+      const resolved = await resolveClinicBySlug(cleanCode);
+      if (!resolved) {
+        setErrorMsg('Clinic code not found. Check your clinic link or contact admin.');
+        return;
+      }
+      setSelectedClinic(resolved.clinic);
+      setBranches(resolved.branches);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(
+          PRESET_CLINIC_STORAGE_KEY,
+          (resolved.clinic.slug || cleanCode).toLowerCase()
+        );
+      }
+      if (resolved.branches.length > 0) {
+        setSelectedBranch(resolved.branches[0]);
         setStep('branch');
       } else {
         setSelectedBranch(null);
         setStep('pin');
       }
     } catch {
-      setBranches([]);
-      setSelectedBranch(null);
-      setStep('pin');
+      setErrorMsg('Could not verify clinic code. Please try again.');
     } finally {
       setIsLoadingBranches(false);
     }
@@ -893,79 +988,46 @@ export function GatewayScreen({
 
             {/* Heading & Subline */}
             <h1 ref={headingRef} className="gw-heading">
-              {step === 'clinic'
-                ? 'Which clinic are you entering?'
-                : step === 'branch'
-                  ? 'Select your branch'
-                  : 'Enter security PIN'}
+              {isLoadingClinics
+                ? 'Connecting to your clinic...'
+                : step === 'clinic'
+                  ? 'Enter your clinic code'
+                  : step === 'branch'
+                    ? selectedClinic?.name || 'Select your branch'
+                    : 'Enter security PIN'}
             </h1>
             <p ref={sublineRef} className="gw-subline">
-              {step === 'clinic'
-                ? 'We’ll connect you with your live queues & chambers.'
-                : step === 'branch'
-                  ? `Choose a branch under ${selectedClinic?.name || 'your clinic'}.`
-                  : `Verify access for ${
-                      selectedBranch
-                        ? `${selectedClinic?.name} · ${selectedBranch.branch_name}`
-                        : selectedClinic?.name
-                    }.`}
+              {isLoadingClinics
+                ? 'Preparing your clinic workspace & branches.'
+                : step === 'clinic'
+                  ? 'Use your clinic code (e.g. aster-prime) or open your clinic link directly.'
+                  : step === 'branch'
+                    ? 'Choose your branch to continue to live queues & chambers.'
+                    : `Verify access for ${
+                        selectedBranch
+                          ? `${selectedClinic?.name} · ${selectedBranch.branch_name}`
+                          : selectedClinic?.name
+                      }.`}
             </p>
 
-            {/* STEP 1: CLINIC DROPDOWN */}
-            {step === 'clinic' && (
-              <div ref={clinicDropRef} className="gw-dropdown-wrap">
-                <button
-                  type="button"
-                  aria-expanded={isClinicOpen}
-                  disabled={isLoadingClinics}
-                  onClick={() => setIsClinicOpen((p) => !p)}
-                  className="gw-dropdown-btn"
-                >
-                  <span className="truncate">
-                    {isLoadingClinics
-                      ? 'Loading clinics...'
-                      : selectedClinic
-                        ? selectedClinic.name
-                        : 'Select a clinic'}
-                  </span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-[#64748B] flex-shrink-0 transition-transform ${
-                      isClinicOpen ? 'rotate-180' : ''
-                    }`}
+            {/* STEP 1: PRIVATE CLINIC CODE INPUT (ONLY WHEN NO PRESET URL/ENV IS SET) */}
+            {step === 'clinic' && !isLoadingClinics && (
+              <form onSubmit={handleClinicNext} className="gw-pin-box">
+                <div className="gw-pin-wrap">
+                  <Building2 className="gw-pin-icon w-4 h-4" />
+                  <input
+                    type="text"
+                    value={clinicCode}
+                    onChange={(e) => {
+                      setClinicCode(e.target.value);
+                      if (errorMsg) setErrorMsg('');
+                    }}
+                    placeholder="Enter clinic code (e.g. aster-prime)"
+                    autoFocus
+                    className="gw-pin-input"
                   />
-                </button>
-
-                {isClinicOpen && (
-                  <div className="gw-dropdown-menu">
-                    {clinics.length === 0 ? (
-                      <div className="px-3 py-2.5 text-xs text-[#64748B]">
-                        No active clinics found.
-                      </div>
-                    ) : (
-                      clinics.map((clinic) => {
-                        const isSelected = selectedClinic?.id === clinic.id;
-                        return (
-                          <button
-                            key={clinic.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedClinic(clinic);
-                              setIsClinicOpen(false);
-                              setErrorMsg('');
-                            }}
-                            className={`gw-dropdown-item ${
-                              isSelected ? 'gw-dropdown-item-active' : ''
-                            }`}
-                          >
-                            <span className="truncate">{clinic.name}</span>
-                            {isSelected && <Check className="w-4 h-4 flex-shrink-0" />}
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
-              </div>
+                </div>
+              </form>
             )}
 
             {/* STEP 2: BRANCH DROPDOWN (IF CLINIC HAS BRANCHES) */}
@@ -1048,7 +1110,8 @@ export function GatewayScreen({
               type="button"
               className="gw-btn-primary"
               disabled={
-                (step === 'clinic' && (!selectedClinic || isLoadingBranches)) ||
+                isLoadingClinics ||
+                (step === 'clinic' && (!clinicCode.trim() || isLoadingBranches)) ||
                 (step === 'branch' && !selectedBranch) ||
                 (step === 'pin' && (isVerifyingPin || !pin.trim()))
               }
@@ -1058,24 +1121,26 @@ export function GatewayScreen({
                 else handlePinVerify();
               }}
             >
-              {(isLoadingBranches || isVerifyingPin) && (
+              {(isLoadingClinics || isLoadingBranches || isVerifyingPin) && (
                 <Loader2 className="w-4 h-4 animate-spin" />
               )}
               <span>
-                {step === 'clinic'
-                  ? isLoadingBranches
-                    ? 'Checking branches...'
-                    : 'Continue'
-                  : step === 'branch'
-                    ? 'Continue'
-                    : isVerifyingPin
-                      ? 'Verifying PIN...'
-                      : 'Unlock Clinic'}
+                {isLoadingClinics
+                  ? 'Loading clinic...'
+                  : step === 'clinic'
+                    ? isLoadingBranches
+                      ? 'Checking clinic...'
+                      : 'Continue'
+                    : step === 'branch'
+                      ? 'Continue'
+                      : isVerifyingPin
+                        ? 'Verifying PIN...'
+                        : 'Unlock Clinic'}
               </span>
             </button>
 
             {/* Same-length Back Pill Button on Branch & PIN steps */}
-            {step !== 'clinic' && (
+            {((step === 'branch' && !isPresetClinicLocked) || step === 'pin') && (
               <button
                 ref={footerLineRef as unknown as React.RefObject<HTMLButtonElement>}
                 type="button"
@@ -1083,20 +1148,30 @@ export function GatewayScreen({
                 onClick={() => {
                   setErrorMsg('');
                   if (step === 'branch') {
+                    if (typeof window !== 'undefined') {
+                      localStorage.removeItem(PRESET_CLINIC_STORAGE_KEY);
+                    }
                     setStep('clinic');
                   } else {
                     setPin('');
-                    setStep(branches.length > 0 ? 'branch' : 'clinic');
+                    if (branches.length > 0) {
+                      setStep('branch');
+                    } else if (!isPresetClinicLocked) {
+                      if (typeof window !== 'undefined') {
+                        localStorage.removeItem(PRESET_CLINIC_STORAGE_KEY);
+                      }
+                      setStep('clinic');
+                    }
                   }
                 }}
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>
                   {step === 'branch'
-                    ? 'Back to Clinics'
+                    ? 'Switch Clinic'
                     : branches.length > 0
                       ? 'Back to Branches'
-                      : 'Back to Clinics'}
+                      : 'Switch Clinic'}
                 </span>
               </button>
             )}
