@@ -54,7 +54,49 @@ ALTER TABLE public.daily_schedules
 CREATE UNIQUE INDEX IF NOT EXISTS idx_daily_schedules_doc_date
   ON public.daily_schedules (doctor_id, date);
 
--- 4. Update get_doctor_available_slots to respect buffer_mins + doctor_schedules + daily_schedules
+-- 4. Helper + get_doctor_available_slots to respect buffer_mins + doctor_schedules + branch fallback
+CREATE OR REPLACE FUNCTION public.get_branch_fallback_slot_duration(p_doctor_id uuid)
+RETURNS integer
+LANGUAGE plpgsql
+STABLE
+SET search_path = public
+AS $$
+DECLARE
+  v_loc_id text;
+  v_dur integer;
+BEGIN
+  SELECT d.location_id::text INTO v_loc_id
+  FROM public.doctors d
+  WHERE d.id = p_doctor_id
+  LIMIT 1;
+
+  IF v_loc_id IS NOT NULL THEN
+    SELECT cl.slot_duration_mins INTO v_dur
+    FROM public.clinic_locations cl
+    WHERE cl.id::text = v_loc_id
+    LIMIT 1;
+
+    IF v_dur IS NULL THEN
+      SELECT CASE WHEN value ~ '^\d+$' THEN value::int ELSE NULL END
+      INTO v_dur
+      FROM public.app_config
+      WHERE key = 'slot_duration_mins::' || v_loc_id
+      LIMIT 1;
+    END IF;
+  END IF;
+
+  IF v_dur IS NULL THEN
+    SELECT CASE WHEN value ~ '^\d+$' THEN value::int ELSE NULL END
+    INTO v_dur
+    FROM public.app_config
+    WHERE key = 'slot_duration_mins'
+    LIMIT 1;
+  END IF;
+
+  RETURN GREATEST(5, COALESCE(v_dur, 15));
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.get_doctor_available_slots(
   p_doctor_id uuid,
   p_date date
@@ -117,12 +159,9 @@ BEGIN
     v_end_time := COALESCE(v_shift.end_time, '19:00:00'::time);
   END IF;
 
-  -- Clinic-wide fallback from app_config, overridden by branch/day shift if present
-  SELECT CASE WHEN value ~ '^\d+$' THEN value::int ELSE 15 END
-  INTO v_slot_duration
-  FROM public.app_config
-  WHERE key = 'slot_duration_mins'
-  LIMIT 1;
+  -- Branch fallback (clinic_locations.slot_duration_mins -> app_config::loc -> global app_config -> 15),
+  -- overridden by branch/day shift in doctor_schedules if present
+  v_slot_duration := public.get_branch_fallback_slot_duration(p_doctor_id);
 
   IF v_has_custom_shift THEN
     v_slot_duration := GREATEST(5, COALESCE(v_shift.slot_duration_mins, v_slot_duration, 15));
@@ -136,6 +175,13 @@ BEGIN
     v_quota := v_override.quota_override;
   ELSE
     SELECT daily_quota INTO v_quota FROM public.doctors WHERE id = p_doctor_id;
+    IF v_quota IS NULL THEN
+      SELECT cl.daily_quota INTO v_quota
+      FROM public.doctors d
+      JOIN public.clinic_locations cl ON cl.id::text = d.location_id::text
+      WHERE d.id = p_doctor_id
+      LIMIT 1;
+    END IF;
     v_quota := COALESCE(v_quota, 35);
   END IF;
 

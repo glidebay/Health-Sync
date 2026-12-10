@@ -33,6 +33,8 @@ import { SupplierFormModal } from '@/components/inventory/SupplierFormModal';
 import { AnimatedCounter } from '@/components/common/AnimatedCounter';
 import { EcgActionLoader } from '@/components/loading/EcgActionLoader';
 import { staggerContainer, fadeScale } from '@/lib/constants';
+import { useClinic } from '@/context/ClinicContext';
+import { getCurrencySymbol } from '@/lib/utils';
 import {
   fetchMedicinesMaster,
   fetchSuppliers,
@@ -104,6 +106,9 @@ export function InventoryView({
   locationId,
   branchName,
 }: InventoryViewProps) {
+  const { config } = useClinic();
+  const currencySymbol = getCurrencySymbol(config?.currency_symbol);
+  const defaultReorderThreshold = Number(config?.default_reorder_threshold) || 10;
   const [currentPage, setCurrentPage] = useState(1);
   const [internalSearch, setInternalSearch] = useState(searchQuery);
   const [syncingChunks, setSyncingChunks] = useState<boolean>(false);
@@ -309,7 +314,7 @@ export function InventoryView({
       strength: addStrength.trim() || 'Standard',
       unit: addUnit.trim() || 'Strips',
       barcode: addBarcode.trim() || undefined,
-      minimumStockLevel: 20,
+      minimumStockLevel: defaultReorderThreshold,
       batchNumber: addBatchNo.trim() || `BAT-${Date.now().toString().slice(-5)}`,
       manufacturingDate: addMfgDate || new Date().toISOString().split('T')[0],
       expiryDate: addExpDate,
@@ -828,7 +833,7 @@ export function InventoryView({
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <div>
                     <div className="flex items-center justify-between h-5 mb-1.5">
-                      <label className="text-xs font-semibold text-slate-500 truncate">Purchase Price (₹)</label>
+                      <label className="text-xs font-semibold text-slate-500 truncate">Purchase Price ({currencySymbol.trim()})</label>
                     </div>
                     <input
                       type="number"
@@ -842,7 +847,7 @@ export function InventoryView({
 
                   <div>
                     <div className="flex items-center justify-between h-5 mb-1.5">
-                      <label className="text-xs font-semibold text-slate-500 truncate">Selling Price (₹)</label>
+                      <label className="text-xs font-semibold text-slate-500 truncate">Selling Price ({currencySymbol.trim()})</label>
                     </div>
                     <input
                       type="number"
@@ -1084,7 +1089,7 @@ export function InventoryView({
                           </span>
                           {item.sellingPrice && item.sellingPrice > 0 ? (
                             <span className="rounded-full border border-emerald-200/70 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
-                              ₹{item.sellingPrice.toFixed(2)}
+                              {currencySymbol}{item.sellingPrice.toFixed(2)}
                             </span>
                           ) : (
                             <button

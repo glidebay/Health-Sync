@@ -24,6 +24,8 @@ import { fetchClinicLocations, clearDoctorsCacheLocal } from '@/lib/supabaseServ
 import { supabase } from '@/lib/supabaseClient';
 import { DbClinicLocation } from '@/types/database';
 import { EcgActionLoader } from '@/components/loading/EcgActionLoader';
+import { useClinic } from '@/context/ClinicContext';
+import { getCurrencySymbol } from '@/lib/utils';
 
 export const CLINIC_OPTIONS = [
   {
@@ -136,6 +138,8 @@ export function DoctorManagementSettings({
     );
   }, [selectedClinicId, clinicList]);
 
+  const { config } = useClinic();
+  const currencySymbol = getCurrencySymbol(config?.currency_symbol);
   const [doctors, setDoctors] = useState<DoctorWithBranches[]>([]);
   const [branches, setBranches] = useState<DbClinicLocation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -436,7 +440,7 @@ export function DoctorManagementSettings({
                     <div>
                       <span className="text-[11px] text-slate-400 block mb-0.5">Consult Fee</span>
                       <span className="font-medium text-slate-800 tabular-nums">
-                        ₹{doc.consultation_fee ?? 0}
+                        {currencySymbol}{doc.consultation_fee ?? 0}
                       </span>
                     </div>
                     <div>
@@ -617,7 +621,7 @@ export function DoctorManagementSettings({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                      Consultation Fee (₹)
+                      Consultation Fee ({currencySymbol.trim()})
                     </label>
                     <input
                       type="number"

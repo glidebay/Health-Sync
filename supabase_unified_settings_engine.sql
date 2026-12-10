@@ -390,8 +390,8 @@ BEGIN
   END IF;
 
   IF p_pin_autolock_mins IS NOT NULL AND trim(p_pin_autolock_mins) <> '' THEN
-    IF (p_pin_autolock_mins::int < 1 OR p_pin_autolock_mins::int > 60) THEN
-      RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_AUTOLOCK_TIME', 'error_message', 'Auto-lock timeout must be between 1 and 60 minutes.');
+    IF lower(trim(p_pin_autolock_mins)) <> 'never' AND (p_pin_autolock_mins::int < 0 OR p_pin_autolock_mins::int > 60) THEN
+      RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_AUTOLOCK_TIME', 'error_message', 'Auto-lock timeout must be 0 (Never) or between 1 and 60 minutes.');
     END IF;
   END IF;
 

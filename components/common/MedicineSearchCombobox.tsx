@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, X } from 'lucide-react';
 import { InventoryItem } from '@/types';
+import { useClinic } from '@/context/ClinicContext';
 
 interface MedicineSearchComboboxProps {
   inventory: InventoryItem[];
@@ -22,6 +23,8 @@ export function MedicineSearchCombobox({
   placeholder = 'Search & select medicine by brand or generic name...',
   className = '',
 }: MedicineSearchComboboxProps) {
+  const { config } = useClinic();
+  const restrictOutOfStock = config?.restrict_out_of_stock_rx !== false;
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
@@ -91,7 +94,7 @@ export function MedicineSearchCombobox({
   }, [highlightedIndex, isOpen]);
 
   const handleSelect = (item: InventoryItem) => {
-    if (item.stock <= 0) return;
+    if (restrictOutOfStock && item.stock <= 0) return;
     onSelectMedId(String(item.id));
     setSearchQuery(`${item.brand} (${item.generic})`);
     setIsOpen(false);
@@ -133,10 +136,10 @@ export function MedicineSearchCombobox({
       e.preventDefault();
       if (highlightedIndex >= 0 && highlightedIndex < filteredInventory.length) {
         const candidate = filteredInventory[highlightedIndex];
-        if (candidate && candidate.stock > 0) {
+        if (candidate && (!restrictOutOfStock || candidate.stock > 0)) {
           handleSelect(candidate);
         }
-      } else if (filteredInventory.length === 1 && filteredInventory[0].stock > 0) {
+      } else if (filteredInventory.length === 1 && (!restrictOutOfStock || filteredInventory[0].stock > 0)) {
         handleSelect(filteredInventory[0]);
       }
     } else if (e.key === 'Escape') {
@@ -230,18 +233,22 @@ export function MedicineSearchCombobox({
                 filteredInventory.map((item, index) => {
                   const isSelected = String(item.id) === String(selectedMedId);
                   const isHighlighted = highlightedIndex === index;
+                  const isOutOfStock = item.stock <= 0;
+                  const isBlocked = restrictOutOfStock && isOutOfStock;
 
                   return (
                     <li
                       key={item.id}
                       onClick={() => handleSelect(item)}
                       onMouseEnter={() => setHighlightedIndex(index)}
-                      className={`px-3.5 py-2.5 rounded-lg flex items-center justify-between gap-3 text-xs cursor-pointer transition-colors ${
-                        isSelected
-                          ? 'bg-blue-50 text-[#2563EB]'
+                      className={`px-3.5 py-2.5 rounded-lg flex items-center justify-between gap-3 text-xs transition-colors ${
+                        isBlocked
+                          ? 'opacity-55 cursor-not-allowed bg-slate-50/70'
+                          : isSelected
+                          ? 'bg-blue-50 text-[#2563EB] cursor-pointer'
                           : isHighlighted
-                          ? 'bg-[#F4F5F7]'
-                          : 'hover:bg-[#F8F9FB]'
+                          ? 'bg-[#F4F5F7] cursor-pointer'
+                          : 'hover:bg-[#F8F9FB] cursor-pointer'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
@@ -265,9 +272,15 @@ export function MedicineSearchCombobox({
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-shrink-0">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
-                          {item.stock} in stock
-                        </span>
+                        {isOutOfStock ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/70">
+                            Out of Stock
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
+                            {item.stock} in stock
+                          </span>
+                        )}
                       </div>
                     </li>
                   );

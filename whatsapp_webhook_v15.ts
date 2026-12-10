@@ -113,13 +113,14 @@ const MSG = {
     _name: string,
     _ageDisplay: string,
     _gender: string,
-    docs: Doctor[]
+    docs: Doctor[],
+    currencySymbol = "₹"
   ) =>
     `Which doctor would you like to consult?\n\n` +
     docs
       .map(
         (d, i) =>
-          `${i + 1}. *${d.full_name}*\n    _${d.specialization}_${d.consultation_fee ? ` · ₹${d.consultation_fee}` : ""}`
+          `${i + 1}. *${d.full_name}*\n    _${d.specialization}_${d.consultation_fee ? ` · ${currencySymbol}${d.consultation_fee}` : ""}`
       )
       .join("\n\n"),
 
@@ -605,11 +606,15 @@ function getISTDate(offsetDays = 0): { dateStr: string; displayStr: string; nowI
   return { dateStr, displayStr, nowIST };
 }
 
-function getAdvanceDateOptions(appConfig: Record<string, string>): {
+function getAdvanceDateOptions(appConfig: Record<string, string>, locationId?: string): {
   maxDays: number;
   options: AdvanceDateOption[];
 } {
-  const parsed = parseInt(appConfig.max_advance_booking_days || "7", 10);
+  const rawMax =
+    (locationId ? appConfig[`max_advance_booking_days::${locationId}`] : undefined) ||
+    appConfig.max_advance_booking_days ||
+    "7";
+  const parsed = parseInt(rawMax, 10);
   const maxDays = Number.isFinite(parsed) && parsed > 0 ? parsed : 7;
   const displayCount = Math.min(maxDays, 10);
 
@@ -1954,11 +1959,23 @@ Deno.serve(async (req) => {
     }
 
     const baseUrl = FALLBACK_BASE_URL;
-    const customGreetings = (appConfig.bot_greeting_keywords || "")
+    const rawTriggerKeywords = [
+      appConfig[`whatsapp_trigger_keyword::${branch.location_id}`],
+      appConfig.whatsapp_trigger_keyword,
+      appConfig[`bot_greeting_keywords::${branch.location_id}`],
+      appConfig.bot_greeting_keywords,
+    ]
+      .filter(Boolean)
+      .join(",");
+    const customGreetings = rawTriggerKeywords
       .split(",")
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
-    const customResets = (appConfig.bot_reset_keywords || "")
+    const customResets = (
+      appConfig[`bot_reset_keywords::${branch.location_id}`] ||
+      appConfig.bot_reset_keywords ||
+      ""
+    )
       .split(",")
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
@@ -2004,6 +2021,22 @@ Deno.serve(async (req) => {
           activeSession?.doctor_id || null
         )
       );
+
+      // Respect per-branch Enable WhatsApp Auto-Responder setting (logs message, skips bot reply when false)
+      const locId = branch.location_id;
+      const autoRespRaw =
+        (locId
+          ? appConfig[`whatsapp_booking_enabled::${locId}`] ??
+            appConfig[`enable_whatsapp_autoresponder::${locId}`] ??
+            appConfig[`enable_whatsapp_auto_responder::${locId}`]
+          : undefined) ??
+        appConfig.whatsapp_booking_enabled ??
+        appConfig.enable_whatsapp_autoresponder ??
+        appConfig.enable_whatsapp_auto_responder ??
+        "true";
+      if (String(autoRespRaw).trim().toLowerCase() === "false") {
+        continue;
+      }
 
       if (isUnsupportedType) {
         await sendText(from, MSG.mediaNotSupported, branch);
@@ -2064,9 +2097,8 @@ Deno.serve(async (req) => {
         else if (lastText.includes("review your appointment details")) currentStage = "awaiting_confirmation";
       }
 
-      // STAGE 0: GREETING
+      // STAGE 0: GREETING -> SEND WELCOME BANNER CARD (WITH ONLINE BOOKING BUTTON) + ASK FULL NAME
       if (currentStage === "idle" || isGreeting) {
-        const welcomeMsg = MSG.welcome(branch);
         const welcomeImageUrl =
           appConfig.whatsapp_welcome_image_url || DEFAULT_WELCOME_IMAGE_URL;
 
@@ -2074,8 +2106,31 @@ Deno.serve(async (req) => {
         const cleanBookingPath = /^https?:\/\//i.test(rawBookingPath)
           ? rawBookingPath.replace(/^https?:\/\/[^/]+/i, "")
           : rawBookingPath;
-        const branchBookingUrl = `${baseUrl}${cleanBookingPath.startsWith("/") ? "" : "/"}${cleanBookingPath}`;
+        const baseBookingUrl = `${baseUrl}${cleanBookingPath.startsWith("/") ? "" : "/"}${cleanBookingPath}`;
+        const ttlRaw =
+          appConfig[`booking_link_ttl_hours::${branch.location_id}`] ||
+          appConfig.booking_link_ttl_hours ||
+          "2";
+        const ttlHours = Math.max(1, parseInt(ttlRaw, 10) || 2);
+        const expTs = Date.now() + ttlHours * 3600_000;
+        const branchBookingUrl = `${baseBookingUrl}${baseBookingUrl.includes("?") ? "&" : "?"}exp=${expTs}`;
         const subtleFooterUrl = baseUrl.replace(/^https?:\/\//i, "");
+
+        const customWelcomeTpl =
+          appConfig[`whatsapp_welcome_template::${branch.location_id}`] ||
+          appConfig.whatsapp_welcome_template ||
+          "";
+        const welcomeMsg = customWelcomeTpl.trim()
+          ? renderTemplate(customWelcomeTpl, {
+              clinic_name: branch.clinic_name,
+              branch_name: branch.branch_name,
+              booking_link: branchBookingUrl,
+              link: branchBookingUrl,
+              url: branchBookingUrl,
+              phone: branch.branch_phone || "",
+              address: branch.address || "",
+            }).trim()
+          : MSG.welcome(branch);
 
         const sendWelcome = async () => {
           if (welcomeImageUrl) {
@@ -2214,9 +2269,32 @@ Deno.serve(async (req) => {
           continue;
         }
 
+        const rawCurr = String(
+          appConfig[`currency_symbol::${branch.location_id}`] ||
+            appConfig[`display_currency::${branch.location_id}`] ||
+            appConfig.currency_symbol ||
+            appConfig.display_currency ||
+            "₹"
+        ).trim();
+        const currUpper = rawCurr.toUpperCase();
+        const currencySymbol = currUpper.includes("USD") || rawCurr.includes("$")
+          ? "$"
+          : currUpper.includes("AED")
+          ? "AED "
+          : currUpper.includes("SAR")
+          ? "SAR "
+          : "₹";
+
         const patientName = activeSession?.patient_name || metaProfileName;
         const patientAgeDisplay = activeSession?.patient_age ? `${activeSession.patient_age} yrs, ` : "";
-        const doctorPrompt = MSG.doctorPrompt(branch, patientName, patientAgeDisplay, chosenGender, docList);
+        const doctorPrompt = MSG.doctorPrompt(
+          branch,
+          patientName,
+          patientAgeDisplay,
+          chosenGender,
+          docList,
+          currencySymbol
+        );
 
         const updateGenderSession = safeUpdateSession(activeSession?.id, {
           patient_gender: chosenGender,
@@ -2238,7 +2316,7 @@ Deno.serve(async (req) => {
           const docRows = docList.map((d) => ({
             id: `doc_${d.id}`,
             title: d.full_name,
-            description: `${d.specialization}${d.consultation_fee ? ` · ₹${d.consultation_fee}` : ""}`,
+            description: `${d.specialization}${d.consultation_fee ? ` · ${currencySymbol}${d.consultation_fee}` : ""}`,
           }));
           const [, listRes] = await Promise.all([
             updateGenderSession,
@@ -2283,7 +2361,7 @@ Deno.serve(async (req) => {
           continue;
         }
 
-        const { maxDays, options: dateOptions } = getAdvanceDateOptions(appConfig);
+        const { maxDays, options: dateOptions } = getAdvanceDateOptions(appConfig, branch.location_id);
         const doctorHeader = MSG.doctorHeader(branch, chosenDoc);
 
         const [, datePrompt] = await Promise.all([
@@ -2301,7 +2379,7 @@ Deno.serve(async (req) => {
 
       // STAGE 5: DATE SELECTED
       if (currentStage === "awaiting_date") {
-        const { maxDays, options: dateOptions } = getAdvanceDateOptions(appConfig);
+        const { maxDays, options: dateOptions } = getAdvanceDateOptions(appConfig, branch.location_id);
         const todayIst = getISTDate(0);
 
         let selectedOption: AdvanceDateOption | null = null;

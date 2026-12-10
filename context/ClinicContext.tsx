@@ -184,6 +184,36 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+
+    if (config.enable_pwa_offline !== false) {
+      navigator.serviceWorker.register('/sw.js').catch((err) => {
+        console.warn('PWA service worker registration failed:', err);
+      });
+    } else {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) =>
+          Promise.all(registrations.map((reg) => reg.unregister()))
+        )
+        .catch(() => {});
+
+      if ('caches' in window) {
+        caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys
+                .filter((k) => k.startsWith('healthsync-static-'))
+                .map((k) => caches.delete(k))
+            )
+          )
+          .catch(() => {});
+      }
+    }
+  }, [config.enable_pwa_offline]);
+
   const switchTab = (tab: TabType) => {
     const doctorOnlyTabs: TabType[] = ['queue', 'consult', 'inventory', 'analytics', 'settings'];
     if (doctorOnlyTabs.includes(tab) && !isLoggedIn && config.require_doctor_pin) {
@@ -371,18 +401,21 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
   const completeConsultation = (): boolean => {
     if (!activePatient) return false;
 
-    setInventory(prev =>
-      prev.map(item => {
-        const prescribed = currentPrescription.find(p => p.med.id === item.id);
-        if (prescribed) {
-          return {
-            ...item,
-            stock: Math.max(0, item.stock - prescribed.qty)
-          };
-        }
-        return item;
-      })
-    );
+    const shouldAutoDeduct = config.auto_deduct_inventory !== false;
+    if (shouldAutoDeduct) {
+      setInventory(prev =>
+        prev.map(item => {
+          const prescribed = currentPrescription.find(p => p.med.id === item.id);
+          if (prescribed) {
+            return {
+              ...item,
+              stock: Math.max(0, item.stock - prescribed.qty)
+            };
+          }
+          return item;
+        })
+      );
+    }
 
     updatePatientStatus(activePatient.id, 'Completed');
 
@@ -415,6 +448,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
 
     completeConsultationDb({
       appointmentId: activePatient.id,
+      autoDeductStock: shouldAutoDeduct,
       prescriptions: currentPrescription.map(p => ({
         inventoryId: p.med.id,
         qty: p.qty,

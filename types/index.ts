@@ -11,6 +11,8 @@ export interface Patient {
   phone?: string;
   status: PatientStatus;
   time: string;
+  scheduledTime?: string;
+  createdAt?: string;
   appointmentDate?: string;
   nextVisitDate?: string;
   tokenNumber?: number | string;

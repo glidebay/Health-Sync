@@ -138,6 +138,16 @@ export function PatientSlotBookingPortal({
     return '';
   }, [initialBranchSlug, params, searchParams, pathname]);
 
+  // Expiry check for WhatsApp self-service booking links (?exp=<timestamp_ms>)
+  const isLinkExpired = useMemo(() => {
+    const hasPass = Boolean(searchParams.get('appointmentId') || searchParams.get('pass'));
+    if (hasPass) return false;
+    const rawExp = searchParams.get('exp');
+    if (!rawExp) return false;
+    const expMs = Number(rawExp);
+    return Number.isFinite(expMs) && Date.now() > expMs;
+  }, [searchParams]);
+
   // Resolution state
   const [isResolving, setIsResolving] = useState(true);
   const [resolveError, setResolveError] = useState<string | null>(null);
@@ -148,6 +158,7 @@ export function PatientSlotBookingPortal({
   // Booking form state
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>('');
   const [selectedDate, setSelectedDate] = useState<string>(getTodayIST());
+  const [maxAdvanceDays, setMaxAdvanceDays] = useState<number>(7);
   const [availableSlots, setAvailableSlots] = useState<AvailableSlotItem[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<AvailableSlotItem | null>(null);
   const [isLoadingSlots, setIsLoadingSlots] = useState(false);
@@ -229,6 +240,22 @@ export function PatientSlotBookingPortal({
           resolvedClinic = { ...resolvedClinic, logo_url: clinicRow.logo_url };
         }
       }
+
+      // Fetch per-branch Advance Booking Limit (max_advance_booking_days::<location_id> -> global -> 7)
+      try {
+        const branchKey = resolvedBranch?.id ? `max_advance_booking_days::${resolvedBranch.id}` : null;
+        const keys = branchKey ? [branchKey, 'max_advance_booking_days'] : ['max_advance_booking_days'];
+        const { data: cfgRows } = await supabase
+          .from('app_config')
+          .select('key, value')
+          .in('key', keys);
+        const branchRow = branchKey ? cfgRows?.find((r: any) => r.key === branchKey) : null;
+        const globalRow = cfgRows?.find((r: any) => r.key === 'max_advance_booking_days');
+        const parsedDays = parseInt(String(branchRow?.value ?? globalRow?.value ?? '7'), 10);
+        if (Number.isFinite(parsedDays) && parsedDays > 0) {
+          setMaxAdvanceDays(Math.min(30, parsedDays));
+        }
+      } catch {}
 
       setClinic(resolvedClinic);
       setBranch(resolvedBranch);
@@ -506,6 +533,27 @@ export function PatientSlotBookingPortal({
     return (
       <div className="min-h-screen bg-[#F8F9FB] flex flex-col items-center justify-center p-6 text-center">
         <EcgActionLoader isLoading={true} text="Resolving Clinic Branch & Doctors..." />
+      </div>
+    );
+  }
+
+  // Expired Link Card if WhatsApp ?exp=<timestamp_ms> has elapsed (static /booking & ?appointmentId= stay open)
+  if (isLinkExpired) {
+    return (
+      <div className="min-h-screen bg-[#F8F9FB] flex items-center justify-center p-4 sm:p-6 select-none">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="bg-white rounded-2xl border border-amber-200 p-6 sm:p-8 max-w-md w-full text-center shadow-xl space-y-4"
+        >
+          <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center mx-auto shadow-2xs">
+            <Clock className="w-7 h-7 stroke-[2]" />
+          </div>
+          <h2 className="text-lg font-bold text-slate-900">Expired Link</h2>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            This booking link has expired. Reply <span className="font-semibold text-slate-700">Hi</span> on WhatsApp for a fresh booking link.
+          </p>
+        </motion.div>
       </div>
     );
   }
@@ -805,14 +853,32 @@ export function PatientSlotBookingPortal({
               </div>
 
               <div className="flex items-center gap-2.5 flex-wrap">
-                <input
-                  type="date"
-                  required
-                  min={getTodayIST()}
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="px-3.5 py-2 text-xs font-medium border border-slate-200 rounded-xl bg-white focus:border-[#2563EB] focus:outline-hidden"
-                />
+                {(() => {
+                  const minDate = getTodayIST();
+                  const maxDateObj = new Date(`${minDate}T12:00:00+05:30`);
+                  maxDateObj.setDate(maxDateObj.getDate() + Math.max(0, maxAdvanceDays - 1));
+                  const maxDate = maxDateObj.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+                  return (
+                    <input
+                      type="date"
+                      required
+                      min={minDate}
+                      max={maxDate}
+                      value={selectedDate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) return;
+                        if (val < minDate) setSelectedDate(minDate);
+                        else if (val > maxDate) setSelectedDate(maxDate);
+                        else setSelectedDate(val);
+                      }}
+                      className="px-3.5 py-2 text-xs font-medium border border-slate-200 rounded-xl bg-white focus:border-[#2563EB] focus:outline-hidden"
+                    />
+                  );
+                })()}
+                <span className="text-[11px] font-medium text-slate-500">
+                  Next {maxAdvanceDays} {maxAdvanceDays === 1 ? 'day' : 'days'}
+                </span>
                 {slotMeta.availableCount !== undefined && (
                   <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200/70">
                     {slotMeta.availableCount} Open Slots

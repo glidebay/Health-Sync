@@ -29,6 +29,8 @@ import {
 } from '@/types/medicine';
 import { SupplierFormModal } from '@/components/inventory/SupplierFormModal';
 import { EditMedicineModal } from '@/components/inventory/EditMedicineModal';
+import { useClinic } from '@/context/ClinicContext';
+import { getCurrencySymbol } from '@/lib/utils';
 import {
   fetchPurchaseHistory,
   fetchStockMovements,
@@ -55,6 +57,8 @@ export function MedicineDetailsModal({
   onMedicineUpdated,
   isDoctorUnlocked = true,
 }: MedicineDetailsModalProps) {
+  const { config } = useClinic();
+  const currencySymbol = getCurrencySymbol(config?.currency_symbol);
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
@@ -463,7 +467,7 @@ export function MedicineDetailsModal({
                     <div>
                       <span className="text-[11px] text-slate-400 block mb-1">Retail Price (MRP)</span>
                       <span className="inline-flex rounded-full bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                        ₹{Number(medicine.sellingPrice || 0).toFixed(2)}
+                        {currencySymbol}{Number(medicine.sellingPrice || 0).toFixed(2)}
                       </span>
                     </div>
                     <div>
@@ -545,7 +549,7 @@ export function MedicineDetailsModal({
                                 {b.availableQuantity} units left
                               </span>
                               <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-600">
-                                Buy ₹{b.purchasePrice.toFixed(2)} • Sell ₹{b.sellingPrice.toFixed(2)}
+                                Buy {currencySymbol}{b.purchasePrice.toFixed(2)} • Sell {currencySymbol}{b.sellingPrice.toFixed(2)}
                               </span>
                               <span className="text-[11px] text-slate-400 truncate max-w-[160px]">
                                 {b.supplierName || 'Self-Procured'}
@@ -588,7 +592,7 @@ export function MedicineDetailsModal({
                     </p>
                   </div>
                   <span className="rounded-full border border-emerald-200/70 bg-emerald-50 px-3.5 py-1 text-xs font-medium text-emerald-700">
-                    Total Invoiced: ₹{purchases.reduce((s, p) => s + p.totalPurchaseAmount, 0).toFixed(2)}
+                    Total Invoiced: {currencySymbol}{purchases.reduce((s, p) => s + p.totalPurchaseAmount, 0).toFixed(2)}
                   </span>
                 </div>
 
@@ -621,12 +625,12 @@ export function MedicineDetailsModal({
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span className="text-slate-700 font-medium">{p.supplierName}</span>
                           <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-600">
-                            +{p.quantityPurchased} units @ ₹{p.purchasePrice.toFixed(2)}
+                            +{p.quantityPurchased} units @ {currencySymbol}{p.purchasePrice.toFixed(2)}
                           </span>
                         </div>
                         <div className="flex items-center justify-end">
                           <span className="rounded-full border border-emerald-200/70 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 tabular-nums">
-                            ₹{p.totalPurchaseAmount.toFixed(2)}
+                            {currencySymbol}{p.totalPurchaseAmount.toFixed(2)}
                           </span>
                         </div>
                       </li>
@@ -826,7 +830,7 @@ export function MedicineDetailsModal({
                           <span className="text-[11px] text-slate-400 block mb-0.5">Last Unit Price</span>
                           <span className="font-medium text-emerald-700">
                             {activeSupplier.lastPurchasePrice || medicine.lastPurchasePrice
-                              ? `₹${Number(activeSupplier.lastPurchasePrice || medicine.lastPurchasePrice).toFixed(2)}`
+                              ? `${currencySymbol}${Number(activeSupplier.lastPurchasePrice || medicine.lastPurchasePrice).toFixed(2)}`
                               : 'N/A'}
                           </span>
                         </div>
@@ -864,7 +868,7 @@ export function MedicineDetailsModal({
                                 </span>
                               </div>
                               <div className="sm:text-right font-medium text-slate-700">
-                                ₹{sb.purchasePrice.toFixed(2)}
+                                {currencySymbol}{sb.purchasePrice.toFixed(2)}
                               </div>
                             </li>
                           ))}
@@ -1092,7 +1096,7 @@ export function MedicineDetailsModal({
 
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block text-slate-600 font-medium mb-1.5">Purchase Price (₹)</label>
+                    <label className="block text-slate-600 font-medium mb-1.5">Purchase Price ({currencySymbol.trim()})</label>
                     <input
                       type="number"
                       step="0.01"
@@ -1103,7 +1107,7 @@ export function MedicineDetailsModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-600 font-medium mb-1.5">Selling Price (₹)</label>
+                    <label className="block text-slate-600 font-medium mb-1.5">Selling Price ({currencySymbol.trim()})</label>
                     <input
                       type="number"
                       step="0.01"

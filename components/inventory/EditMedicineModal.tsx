@@ -5,6 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Pencil, Check, AlertCircle } from 'lucide-react';
 import { MedicineMaster, DosageForm } from '@/types/medicine';
 import { updateMedicineMaster } from '@/lib/medicineService';
+import { logAuditEvent } from '@/lib/supabaseService';
+import { useClinic } from '@/context/ClinicContext';
+import { getCurrencySymbol } from '@/lib/utils';
 
 interface EditMedicineModalProps {
   medicine: MedicineMaster | null;
@@ -33,6 +36,9 @@ export function EditMedicineModal({
   onClose,
   onMedicineUpdated,
 }: EditMedicineModalProps) {
+  const { config } = useClinic();
+  const currencySymbol = getCurrencySymbol(config?.currency_symbol);
+  const defaultThreshold = Number(config?.default_reorder_threshold) || 10;
   const [brandName, setBrandName] = useState('');
   const [genericName, setGenericName] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
@@ -41,7 +47,7 @@ export function EditMedicineModal({
   const [dosageForm, setDosageForm] = useState<DosageForm>('Tablet');
   const [strength, setStrength] = useState('');
   const [unit, setUnit] = useState('Strips');
-  const [minimumStockLevel, setMinimumStockLevel] = useState('20');
+  const [minimumStockLevel, setMinimumStockLevel] = useState(String(defaultThreshold));
   const [manufacturer, setManufacturer] = useState('');
   const [barcode, setBarcode] = useState('');
   const [saving, setSaving] = useState(false);
@@ -63,12 +69,12 @@ export function EditMedicineModal({
       setDosageForm(medicine.dosageForm || 'Tablet');
       setStrength(medicine.strength || '');
       setUnit(medicine.unit || 'Strips');
-      setMinimumStockLevel(String(medicine.minimumStockLevel ?? 20));
+      setMinimumStockLevel(String(medicine.minimumStockLevel ?? defaultThreshold));
       setManufacturer(medicine.manufacturer || '');
       setBarcode(medicine.barcode || '');
       setError(null);
     }
-  }, [medicine, isOpen]);
+  }, [medicine, isOpen, defaultThreshold]);
 
   if (!isOpen || !medicine) return null;
 
@@ -97,9 +103,22 @@ export function EditMedicineModal({
         dosageForm,
         strength: strength.trim() || 'Standard',
         unit: unit.trim() || 'Strips',
-        minimumStockLevel: !isNaN(parsedMinStock) && parsedMinStock >= 0 ? parsedMinStock : 20,
+        minimumStockLevel: !isNaN(parsedMinStock) && parsedMinStock >= 0 ? parsedMinStock : defaultThreshold,
         manufacturer: manufacturer.trim() || 'Standard Healthcare',
         barcode: barcode.trim() || undefined,
+      });
+
+      void logAuditEvent({
+        action: 'UPDATE_MEDICINE',
+        entity: 'MEDICINE',
+        entityId: medicine.id,
+        category: 'inventory',
+        auditLevel: config?.audit_log_level,
+        details: {
+          brand_name: brandName.trim(),
+          selling_price: parsedSellPrice,
+          minimum_stock_level: parsedMinStock,
+        },
       });
 
       onMedicineUpdated();
@@ -178,11 +197,11 @@ export function EditMedicineModal({
 
               <div>
                 <label className="text-xs font-semibold text-slate-600 block mb-1">
-                  Retail Selling Price (₹)
+                  Retail Selling Price ({currencySymbol.trim()})
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                    ₹
+                    {currencySymbol.trim()}
                   </span>
                   <input
                     type="number"
@@ -201,11 +220,11 @@ export function EditMedicineModal({
 
               <div>
                 <label className="text-xs font-semibold text-slate-600 block mb-1">
-                  Cost / Purchase Price (₹)
+                  Cost / Purchase Price ({currencySymbol.trim()})
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                    ₹
+                    {currencySymbol.trim()}
                   </span>
                   <input
                     type="number"

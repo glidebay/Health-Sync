@@ -107,7 +107,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   slot_duration_mins: 15,
   allow_quota_override: true,
   require_doctor_pin: true,
-  pin_lock_timeout_mins: '15',
+  pin_lock_timeout_mins: 'Never',
 
   queue_sort_order: 'Scheduled Time',
   late_grace_period_mins: 15,
@@ -385,7 +385,7 @@ export const SETTINGS_METADATA: ParameterMetadata[] = [
     name: 'Welcome & Booking Link Template',
     category: 'WhatsApp & Communication Automation',
     paramType: 'Functional Parameter',
-    description: 'Text message template sent to patients containing greeting and dynamic self-service booking URL with {booking_link}.',
+    description: 'Write a welcome message (optional: add {booking_link} to show the URL in text — the Online Booking button is attached automatically).',
     uiWidget: 'textarea',
     target: 'app_config.whatsapp_welcome_template',
     role: 'Admin',

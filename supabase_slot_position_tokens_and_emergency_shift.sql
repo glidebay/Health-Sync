@@ -9,6 +9,87 @@
 -- Safe to run multiple times (idempotent).
 -- ============================================================================
 
+-- 0. Branch-first fallback helper (clinic_locations -> app_config::loc -> app_config -> 15)
+CREATE OR REPLACE FUNCTION public.get_branch_fallback_slot_duration(p_doctor_id uuid)
+RETURNS integer
+LANGUAGE plpgsql
+STABLE
+SET search_path = public
+AS $$
+DECLARE
+  v_loc_id text;
+  v_dur integer;
+BEGIN
+  SELECT d.location_id::text INTO v_loc_id
+  FROM public.doctors d
+  WHERE d.id = p_doctor_id
+  LIMIT 1;
+
+  IF v_loc_id IS NOT NULL THEN
+    SELECT cl.slot_duration_mins INTO v_dur
+    FROM public.clinic_locations cl
+    WHERE cl.id::text = v_loc_id
+    LIMIT 1;
+
+    IF v_dur IS NULL THEN
+      SELECT CASE WHEN value ~ '^\d+$' THEN value::int ELSE NULL END
+      INTO v_dur
+      FROM public.app_config
+      WHERE key = 'slot_duration_mins::' || v_loc_id
+      LIMIT 1;
+    END IF;
+  END IF;
+
+  IF v_dur IS NULL THEN
+    SELECT CASE WHEN value ~ '^\d+$' THEN value::int ELSE NULL END
+    INTO v_dur
+    FROM public.app_config
+    WHERE key = 'slot_duration_mins'
+    LIMIT 1;
+  END IF;
+
+  RETURN GREATEST(5, COALESCE(v_dur, 15));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_effective_doctor_quota(
+  p_doctor_id uuid,
+  p_date date DEFAULT ((now() AT TIME ZONE 'Asia/Kolkata')::date)
+)
+RETURNS integer
+LANGUAGE plpgsql
+STABLE
+SET search_path = public
+AS $$
+DECLARE
+  v_quota integer;
+  v_loc_id text;
+BEGIN
+  SELECT quota_override INTO v_quota
+  FROM public.daily_schedules
+  WHERE doctor_id = p_doctor_id AND date = p_date AND quota_override IS NOT NULL AND quota_override > 0
+  LIMIT 1;
+
+  IF v_quota IS NOT NULL THEN
+    RETURN GREATEST(1, v_quota);
+  END IF;
+
+  SELECT daily_quota, location_id::text INTO v_quota, v_loc_id
+  FROM public.doctors
+  WHERE id = p_doctor_id
+  LIMIT 1;
+
+  IF v_quota IS NULL AND v_loc_id IS NOT NULL THEN
+    SELECT daily_quota INTO v_quota
+    FROM public.clinic_locations
+    WHERE id::text = v_loc_id
+    LIMIT 1;
+  END IF;
+
+  RETURN GREATEST(1, COALESCE(v_quota, 30));
+END;
+$$;
+
 -- 1. Slot-Position Token Calculator (per doctor + IST date)
 CREATE OR REPLACE FUNCTION public.calculate_fixed_slot_token(
   p_scheduled_time timestamptz,
@@ -46,11 +127,7 @@ BEGIN
   LIMIT 1;
 
   IF v_slot_duration IS NULL THEN
-    SELECT CASE WHEN value ~ '^\d+$' THEN value::int ELSE 15 END
-    INTO v_slot_duration
-    FROM public.app_config
-    WHERE key = 'slot_duration_mins'
-    LIMIT 1;
+    v_slot_duration := public.get_branch_fallback_slot_duration(v_doc_id);
   END IF;
 
   v_start_time := COALESCE(v_start_time, time '09:00:00');
@@ -92,10 +169,7 @@ BEGIN
     hashtext('doc_token:' || COALESCE(NEW.doctor_id::text, 'global') || ':' || v_date_ist::text)
   );
 
-  SELECT COALESCE(daily_quota, 30) INTO v_daily_quota
-  FROM public.doctors
-  WHERE id = NEW.doctor_id;
-  v_daily_quota := GREATEST(1, COALESCE(v_daily_quota, 30));
+  v_daily_quota := public.get_effective_doctor_quota(NEW.doctor_id, v_date_ist);
 
   IF LOWER(COALESCE(NEW.priority, 'Normal')) = 'urgent' THEN
     SELECT COALESCE(MAX(a.queue_token_no), 0) INTO v_max_tok
@@ -108,6 +182,7 @@ BEGIN
   ELSE
     v_pos_tok := public.calculate_fixed_slot_token(COALESCE(NEW.scheduled_time, now()), NEW.doctor_id);
 
+    -- If that exact doctor+day+token is already active (e.g. walk-in at same slot), take next free
     IF EXISTS (
       SELECT 1 FROM public.appointments a
       WHERE a.doctor_id = NEW.doctor_id
@@ -169,11 +244,7 @@ BEGIN
   LIMIT 1;
 
   IF v_slot_duration IS NULL THEN
-    SELECT CASE WHEN value ~ '^\d+$' THEN value::int ELSE 15 END
-    INTO v_slot_duration
-    FROM public.app_config
-    WHERE key = 'slot_duration_mins'
-    LIMIT 1;
+    v_slot_duration := public.get_branch_fallback_slot_duration(NEW.doctor_id);
   END IF;
 
   v_step_mins := GREATEST(5, COALESCE(v_slot_duration, 15)) + GREATEST(0, COALESCE(v_buffer, 0));
@@ -301,6 +372,7 @@ BEGIN
 
   v_booking_time := COALESCE(p_scheduled_time, now());
   v_booking_date := (v_booking_time AT TIME ZONE 'Asia/Kolkata')::date;
+  v_daily_quota := public.get_effective_doctor_quota(v_target_doc, v_booking_date);
 
   PERFORM pg_advisory_xact_lock(hashtext('doc_slot:' || v_target_doc::text || ':' || v_booking_date::text));
 
@@ -326,6 +398,8 @@ BEGIN
 
   v_token_no := public.calculate_fixed_slot_token(v_booking_time, v_target_doc);
 
+  -- Match patient by BOTH phone (last 10 digits) AND full_name (case-insensitive)
+  -- Same phone + same name -> reuse & update yearly age; same phone + different name -> new family patient
   SELECT id INTO v_patient_id
   FROM public.patients
   WHERE (
@@ -404,26 +478,36 @@ BEGIN
 END;
 $func$;
 
--- 4b. Walk-in RPC: Allocates the first open slot >= current time
---     using get_doctor_available_slots & assigns its exact slot-position token
+-- 4b. Drop old 7-param overload and any uuid-first 12-param overload, keeping ONLY the canonical 12-param (text, text, uuid, ...) RPC
+DROP FUNCTION IF EXISTS public.register_walk_in_patient(text, text, uuid, integer, text, text, timestamptz);
+DROP FUNCTION IF EXISTS public.register_walk_in_patient(uuid, text, uuid, text, text, integer, text, text, text, text, text, timestamptz);
+
+-- 4c. Update the 12-param Walk-in overload used by registerWalkinPatientDb
 CREATE OR REPLACE FUNCTION public.register_walk_in_patient(
-  p_full_name text,
-  p_phone_number text,
-  p_doctor_id uuid DEFAULT NULL,
-  p_age integer DEFAULT NULL,
-  p_gender text DEFAULT NULL,
-  p_priority text DEFAULT 'Normal',
-  p_preferred_time timestamptz DEFAULT NULL
+  p_clinic_id text DEFAULT NULL::text,
+  p_location_id text DEFAULT NULL::text,
+  p_doctor_id uuid DEFAULT NULL::uuid,
+  p_full_name text DEFAULT NULL::text,
+  p_phone_number text DEFAULT NULL::text,
+  p_age integer DEFAULT NULL::integer,
+  p_gender text DEFAULT 'Male'::text,
+  p_blood_group text DEFAULT NULL::text,
+  p_visit_type text DEFAULT 'Walk-in'::text,
+  p_booking_channel text DEFAULT 'Walk-in'::text,
+  p_priority text DEFAULT 'Normal'::text,
+  p_scheduled_time timestamp with time zone DEFAULT NULL::timestamp with time zone
 )
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 SET timezone = 'Asia/Kolkata'
-AS $walkin$
+AS $walkin12$
 DECLARE
   v_target_doc uuid;
   v_doc_name text;
+  v_doc_clinic_id uuid;
+  v_doc_location_id text;
   v_clinic_id uuid;
   v_location_id text;
   v_patient_id uuid;
@@ -440,14 +524,12 @@ DECLARE
   v_dow integer;
   v_start_time time := time '09:00:00';
   v_end_time time := time '19:00:00';
-  v_start_timestamptz timestamptz;
   v_end_timestamptz timestamptz;
   v_candidate timestamptz;
   v_allocated_time timestamptz;
   v_suggested timestamptz;
   v_next_slot_str text;
   v_token_no integer;
-  v_found boolean := false;
   v_last_booked timestamptz;
 BEGIN
   v_target_doc := COALESCE(p_doctor_id, get_primary_doctor_id());
@@ -464,11 +546,18 @@ BEGIN
   END IF;
 
   SELECT full_name, clinic_id, location_id::text, COALESCE(daily_quota, 30)
-  INTO v_doc_name, v_clinic_id, v_location_id, v_daily_quota
+  INTO v_doc_name, v_doc_clinic_id, v_doc_location_id, v_daily_quota
   FROM public.doctors
   WHERE id = v_target_doc;
 
-  v_target_date := (COALESCE(p_preferred_time, now()) AT TIME ZONE 'Asia/Kolkata')::date;
+  v_clinic_id := COALESCE(
+    CASE WHEN NULLIF(BTRIM(p_clinic_id), '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+         THEN BTRIM(p_clinic_id)::uuid ELSE NULL END,
+    v_doc_clinic_id
+  );
+  v_location_id := COALESCE(NULLIF(BTRIM(p_location_id), ''), v_doc_location_id);
+
+  v_target_date := (COALESCE(p_scheduled_time, now()) AT TIME ZONE 'Asia/Kolkata')::date;
   v_dow := EXTRACT(DOW FROM v_target_date)::integer;
 
   SELECT
@@ -482,11 +571,7 @@ BEGIN
   LIMIT 1;
 
   IF v_slot_duration IS NULL THEN
-    SELECT CASE WHEN value ~ '^\d+$' THEN value::int ELSE 15 END
-    INTO v_slot_duration
-    FROM public.app_config
-    WHERE key = 'slot_duration_mins'
-    LIMIT 1;
+    v_slot_duration := public.get_branch_fallback_slot_duration(v_target_doc);
   END IF;
 
   v_start_time := COALESCE(v_start_time, time '09:00:00');
@@ -496,6 +581,8 @@ BEGIN
   v_step_mins := v_slot_duration + v_buffer;
 
   PERFORM pg_advisory_xact_lock(hashtext('doc_slot:' || v_target_doc::text || ':' || v_target_date::text));
+
+  v_daily_quota := public.get_effective_doctor_quota(v_target_doc, v_target_date);
 
   SELECT count(*) INTO v_today_count
   FROM public.appointments
@@ -511,11 +598,10 @@ BEGIN
     );
   END IF;
 
-  v_start_timestamptz := (v_target_date::text || ' ' || v_start_time::text || ' Asia/Kolkata')::timestamptz;
   v_end_timestamptz := (v_target_date::text || ' ' || v_end_time::text || ' Asia/Kolkata')::timestamptz;
 
-  IF p_preferred_time IS NOT NULL THEN
-    v_candidate := date_trunc('minute', p_preferred_time);
+  IF p_scheduled_time IS NOT NULL THEN
+    v_candidate := date_trunc('minute', p_scheduled_time);
 
     IF LOWER(COALESCE(p_priority, 'Normal')) <> 'urgent' AND EXISTS (
       SELECT 1 FROM public.appointments
@@ -565,9 +651,7 @@ BEGIN
     ORDER BY (elem->>'scheduled_time')::timestamptz ASC
     LIMIT 1;
 
-    IF v_allocated_time IS NOT NULL THEN
-      v_found := true;
-    ELSE
+    IF v_allocated_time IS NULL THEN
       SELECT max(scheduled_time) INTO v_last_booked
       FROM public.appointments
       WHERE doctor_id = v_target_doc
@@ -581,6 +665,7 @@ BEGIN
     END IF;
   END IF;
 
+  -- Match patient by BOTH phone (last 10 digits) AND full_name (case-insensitive)
   SELECT id INTO v_patient_id
   FROM public.patients
   WHERE (
@@ -592,13 +677,14 @@ BEGIN
   LIMIT 1;
 
   IF v_patient_id IS NULL THEN
-    INSERT INTO public.patients (full_name, phone_number, age, gender, is_active)
-    VALUES (v_clean_name, v_clean_phone, p_age, COALESCE(NULLIF(p_gender, ''), 'Other'), true)
+    INSERT INTO public.patients (full_name, phone_number, age, gender, blood_group, is_active)
+    VALUES (v_clean_name, v_clean_phone, p_age, COALESCE(NULLIF(p_gender, ''), 'Other'), p_blood_group, true)
     RETURNING id INTO v_patient_id;
   ELSE
     UPDATE public.patients
     SET age = COALESCE(p_age, age),
         gender = COALESCE(NULLIF(p_gender, ''), gender),
+        blood_group = COALESCE(NULLIF(p_blood_group, ''), blood_group),
         is_active = true,
         updated_at = now()
     WHERE id = v_patient_id;
@@ -606,17 +692,19 @@ BEGIN
 
   INSERT INTO public.appointments (
     patient_id, doctor_id, clinic_id, location_id,
-    scheduled_time, status, visit_type, priority
+    scheduled_time, status, visit_type, booking_channel, priority
   )
   VALUES (
     v_patient_id, v_target_doc, v_clinic_id, v_location_id,
-    v_allocated_time, 'Waiting', 'Walk-in', COALESCE(p_priority, 'Normal')
+    v_allocated_time, 'Waiting', COALESCE(NULLIF(p_visit_type, ''), 'Walk-in'),
+    COALESCE(NULLIF(p_booking_channel, ''), 'Walk-in'), COALESCE(p_priority, 'Normal')
   )
   RETURNING id, queue_token_no INTO v_appointment_id, v_token_no;
 
   RETURN jsonb_build_object(
     'success', true,
     'appointment_id', v_appointment_id,
+    'patient_id', v_patient_id,
     'doctor_name', COALESCE(v_doc_name, 'Doctor'),
     'patient_name', v_clean_name,
     'phone_number', v_clean_phone,
@@ -624,11 +712,13 @@ BEGIN
     'token_display', format('P%s', LPAD(v_token_no::text, 3, '0')),
     'allocated_slot', to_char(v_allocated_time AT TIME ZONE 'Asia/Kolkata', 'hh12:mi AM'),
     'scheduled_time', to_char(v_allocated_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD"T"HH24:MI:SS"+05:30"'),
-    'visit_type', 'Walk-in',
+    'visit_type', COALESCE(NULLIF(p_visit_type, ''), 'Walk-in'),
     'status', 'Waiting'
   );
 END;
-$walkin$;
+$walkin12$;
+
+GRANT EXECUTE ON FUNCTION public.register_walk_in_patient(text, text, uuid, text, text, integer, text, text, text, text, text, timestamptz) TO anon, authenticated, service_role;
 
 -- 5. Re-calculate today's Normal tokens to slot-position order (Emergency stays > daily_quota)
 UPDATE public.appointments a

@@ -2005,7 +2005,9 @@ export async function cascadeDoctorDelayDb(
 export async function completeConsultationDb(params: {
   appointmentId: string;
   notes?: string;
+  diagnosis?: string;
   nextVisitDate?: string;
+  autoDeductStock?: boolean;
   prescriptions: Array<{
     inventoryId: string | number;
     qty: number;
@@ -2015,16 +2017,19 @@ export async function completeConsultationDb(params: {
     duration?: string;
     instructions?: string;
   }>;
-}): Promise<boolean> {
+}): Promise<{ success: boolean; rpcHandledStock: boolean; autoDeducted: boolean }> {
+  const shouldAutoDeduct = params.autoDeductStock !== false;
   try {
     // 1. Primary: Atomic PostgreSQL SECURITY DEFINER transaction
     const { data: txData, error: txError } = await supabase.rpc('complete_consultation_transaction', {
       p_appointment_id: params.appointmentId,
-      p_notes: params.notes || null,
+      p_clinical_notes: params.notes || null,
+      p_diagnosis: params.diagnosis || null,
       p_next_visit_date: params.nextVisitDate || null,
       p_prescriptions: params.prescriptions.map((rx) => ({
         inventory_id: String(rx.inventoryId),
-        qty: rx.qty,
+        dispensed_quantity: rx.qty,
+        quantity: rx.qty,
         medicine_name: rx.medicineName || null,
         dosage: rx.dosage || null,
         frequency: rx.frequency || null,
@@ -2034,12 +2039,16 @@ export async function completeConsultationDb(params: {
     });
 
     if (!txError && txData && txData.success !== false) {
-      return true;
+      return {
+        success: true,
+        rpcHandledStock: true,
+        autoDeducted: Boolean(txData.auto_deduct_inventory ?? shouldAutoDeduct),
+      };
     }
 
     if (txData && txData.success === false) {
       console.warn('complete_consultation_transaction returned false:', txData.error || txData.message);
-      return false;
+      return { success: false, rpcHandledStock: true, autoDeducted: false };
     }
 
     // 2. Fallback if atomic RPC is not deployed yet in Supabase
@@ -2097,43 +2106,45 @@ export async function completeConsultationDb(params: {
         }
       }
 
-      const { data: invItem } = await supabase
-        .from('inventory')
-        .select('stock_quantity')
-        .eq('id', rx.inventoryId)
-        .maybeSingle();
-
-      if (invItem) {
-        const newStock = Math.max(0, (invItem.stock_quantity || 0) - rx.qty);
-        await supabase
+      if (shouldAutoDeduct) {
+        const { data: invItem } = await supabase
           .from('inventory')
-          .update({
-            stock_quantity: newStock,
-            last_updated: new Date().toISOString(),
-          })
-          .eq('id', rx.inventoryId);
-      } else {
-        const { data: dbMed } = await supabase
-          .from('medicines')
-          .select('id, batches:medicine_batches(*)')
+          .select('stock_quantity')
           .eq('id', rx.inventoryId)
           .maybeSingle();
 
-        if (dbMed && dbMed.batches && dbMed.batches.length > 0) {
-          const firstBatch = dbMed.batches[0];
-          const nextQty = Math.max(0, (Number(firstBatch.available_quantity) || 0) - rx.qty);
+        if (invItem) {
+          const newStock = Math.max(0, (invItem.stock_quantity || 0) - rx.qty);
           await supabase
-            .from('medicine_batches')
-            .update({ available_quantity: nextQty })
-            .eq('id', firstBatch.id);
+            .from('inventory')
+            .update({
+              stock_quantity: newStock,
+              last_updated: new Date().toISOString(),
+            })
+            .eq('id', rx.inventoryId);
+        } else {
+          const { data: dbMed } = await supabase
+            .from('medicines')
+            .select('id, batches:medicine_batches(*)')
+            .eq('id', rx.inventoryId)
+            .maybeSingle();
+
+          if (dbMed && dbMed.batches && dbMed.batches.length > 0) {
+            const firstBatch = dbMed.batches[0];
+            const nextQty = Math.max(0, (Number(firstBatch.available_quantity) || 0) - rx.qty);
+            await supabase
+              .from('medicine_batches')
+              .update({ available_quantity: nextQty })
+              .eq('id', firstBatch.id);
+          }
         }
       }
     }
 
-    return true;
+    return { success: true, rpcHandledStock: false, autoDeducted: shouldAutoDeduct };
   } catch (err) {
     console.error('Error completing consultation in DB:', err);
-    return false;
+    return { success: false, rpcHandledStock: false, autoDeducted: false };
   }
 }
 
@@ -2527,14 +2538,18 @@ import { AppConfig, DEFAULT_APP_CONFIG } from '@/data/default-config';
 
 export const APP_CONFIG_STORAGE_KEY = 'healthsync_app_config';
 
-export function getAppConfigLocal(clinicId?: string): AppConfig {
+export function getAppConfigLocal(clinicId?: string, locationId?: string): AppConfig {
   if (typeof window === 'undefined') return DEFAULT_APP_CONFIG;
   try {
     const activeClinicId =
       clinicId ||
       localStorage.getItem('healthsync_active_clinic_id') ||
       'default';
-    const key = `${APP_CONFIG_STORAGE_KEY}_${activeClinicId}`;
+    const activeLocId =
+      locationId ||
+      localStorage.getItem('healthsync_active_location_id') ||
+      'default';
+    const key = `${APP_CONFIG_STORAGE_KEY}_${activeClinicId}_${activeLocId}`;
     const raw = localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw);
@@ -2544,14 +2559,18 @@ export function getAppConfigLocal(clinicId?: string): AppConfig {
   return DEFAULT_APP_CONFIG;
 }
 
-export function saveAppConfigLocal(config: AppConfig, clinicId?: string): void {
+export function saveAppConfigLocal(config: AppConfig, clinicId?: string, locationId?: string): void {
   if (typeof window === 'undefined') return;
   try {
     const activeClinicId =
       clinicId ||
       localStorage.getItem('healthsync_active_clinic_id') ||
       'default';
-    const key = `${APP_CONFIG_STORAGE_KEY}_${activeClinicId}`;
+    const activeLocId =
+      locationId ||
+      localStorage.getItem('healthsync_active_location_id') ||
+      'default';
+    const key = `${APP_CONFIG_STORAGE_KEY}_${activeClinicId}_${activeLocId}`;
     const sanitized: Record<string, unknown> = { ...config };
     if (typeof sanitized.rx_template_url === 'string' && sanitized.rx_template_url.length > 50000) {
       delete sanitized.rx_template_url;
@@ -2573,7 +2592,7 @@ export async function fetchAppConfigDb(clinicId?: string, locationId?: string): 
     (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_location_id') : null) ||
     undefined;
 
-  const localConfig = getAppConfigLocal(activeClinicId);
+  const localConfig = getAppConfigLocal(activeClinicId, activeLocId);
   try {
     let clinicData: any = null;
     if (activeClinicId) {
@@ -2602,23 +2621,63 @@ export async function fetchAppConfigDb(clinicId?: string, locationId?: string): 
 
     const rows = configRes.data;
     const validConfigKeys = new Set(Object.keys(DEFAULT_APP_CONFIG));
-    const merged: Record<string, unknown> = { ...localConfig };
+    const merged: Record<string, unknown> = { ...DEFAULT_APP_CONFIG };
+
+    const parseConfigVal = (raw: unknown): unknown => {
+      if (typeof raw === 'string') {
+        try {
+          return JSON.parse(raw);
+        } catch {
+          return raw;
+        }
+      }
+      return raw;
+    };
+
+    const excludedGlobalBranding = new Set([
+      'logo_url',
+      'clinic_name',
+      'clinic_phone',
+      'clinic_address',
+      'prescription_page_url',
+      'branch_name',
+      'branch_phone',
+      'branch_address',
+      'branch_landmark',
+    ]);
+
+    const aliasToAppConfigKey: Record<string, keyof AppConfig> = {
+      require_doctor_pin_overlay: 'require_doctor_pin',
+      require_doctor_pin_for_rx: 'require_doctor_pin',
+      pin_autolock_timeout_mins: 'pin_lock_timeout_mins',
+      pin_autolock_minutes: 'pin_lock_timeout_mins',
+      whatsapp_booking_enabled: 'enable_whatsapp_autoresponder',
+      advance_booking_days: 'max_advance_booking_days',
+      pharmacy_low_stock_threshold: 'default_reorder_threshold',
+      pharmacy_expiry_threshold_days: 'default_reorder_threshold',
+    };
 
     if (rows && rows.length > 0) {
+      // 1. Apply global fallback keys first (excluding branch-scoped :: keys and tenant branding)
       rows.forEach((row) => {
-        // Exclude global branding keys from app_config table to preserve tenant isolation
-        if (['logo_url', 'clinic_name', 'clinic_phone', 'clinic_address', 'prescription_page_url', 'branch_name', 'branch_phone', 'branch_address', 'branch_landmark'].includes(row.key)) {
-          return;
-        }
-        if (!validConfigKeys.has(row.key)) return;
-        let val: unknown = row.value;
-        if (typeof val === 'string') {
-          try {
-            val = JSON.parse(val);
-          } catch {}
-        }
-        merged[row.key] = val;
+        if (row.key.includes('::') || excludedGlobalBranding.has(row.key)) return;
+        const mappedKey = aliasToAppConfigKey[row.key] || row.key;
+        if (!validConfigKeys.has(mappedKey)) return;
+        merged[mappedKey] = parseConfigVal(row.value);
       });
+
+      // 2. Overlay branch-scoped keys (key::activeLocId) so branch overrides never leak globally
+      if (activeLocId) {
+        const suffix = `::${activeLocId}`;
+        rows.forEach((row) => {
+          if (!row.key.endsWith(suffix)) return;
+          const baseKey = row.key.slice(0, -suffix.length);
+          if (excludedGlobalBranding.has(baseKey)) return;
+          const mappedKey = aliasToAppConfigKey[baseKey] || baseKey;
+          if (!validConfigKeys.has(mappedKey)) return;
+          merged[mappedKey] = parseConfigVal(row.value);
+        });
+      }
     }
 
     // Always overlay the actual tenant clinic identity
@@ -2689,8 +2748,14 @@ export async function fetchAppConfigDb(clinicId?: string, locationId?: string): 
       merged.daily_quota = Number(doctorQuota);
     }
 
+    if (merged.pin_lock_timeout_mins === 0 || String(merged.pin_lock_timeout_mins).trim().toLowerCase() === 'never' || String(merged.pin_lock_timeout_mins).trim() === '0') {
+      merged.pin_lock_timeout_mins = 'Never';
+    } else if (merged.pin_lock_timeout_mins !== undefined) {
+      merged.pin_lock_timeout_mins = String(merged.pin_lock_timeout_mins);
+    }
+
     const fullConfig = { ...DEFAULT_APP_CONFIG, ...merged } as AppConfig;
-    saveAppConfigLocal(fullConfig, activeClinicId);
+    saveAppConfigLocal(fullConfig, activeClinicId, activeLocId);
     return fullConfig;
   } catch (err) {
     console.warn('Error fetching app_config from Supabase, using local:', err);
@@ -2711,10 +2776,10 @@ export async function updateAppConfigDb(
     (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_location_id') : null) ||
     undefined;
 
-  const current = getAppConfigLocal(activeClinicId);
+  const current = getAppConfigLocal(activeClinicId, activeLocId);
   const nextConfig: AppConfig = { ...current, ...updates };
 
-  saveAppConfigLocal(nextConfig, activeClinicId);
+  saveAppConfigLocal(nextConfig, activeClinicId, activeLocId);
 
   try {
     // 1. If branding fields are updated, update clinics table for this clinic ONLY!
@@ -2778,16 +2843,30 @@ export async function updateAppConfigDb(
           serializedValue = String(val);
         }
 
+        const scopedKey = activeLocId ? `${key}::${activeLocId}` : key;
         const { error } = await supabase
           .from('app_config')
           .upsert(
             {
-              key,
+              key: scopedKey,
               value: serializedValue,
               updated_at: new Date().toISOString(),
             },
             { onConflict: 'key' }
           );
+
+        if (key === 'require_doctor_pin' && activeLocId) {
+          await supabase
+            .from('app_config')
+            .upsert(
+              {
+                key: `require_doctor_pin_overlay::${activeLocId}`,
+                value: serializedValue,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'key' }
+            );
+        }
 
         if (error) {
           await supabase
@@ -2815,6 +2894,46 @@ export async function resetAppConfigDb(): Promise<AppConfig> {
     console.warn('Exception resetting app_config:', err);
   }
   return DEFAULT_APP_CONFIG;
+}
+
+export type AuditCategory = 'security' | 'admin' | 'appointment' | 'inventory';
+
+export async function logAuditEvent(params: {
+  action: string;
+  entity: string;
+  entityId?: string;
+  category: AuditCategory;
+  details?: Record<string, unknown>;
+  auditLevel?: string;
+}): Promise<void> {
+  try {
+    const rawLevel = String(params.auditLevel || getAppConfigLocal().audit_log_level || 'Standard')
+      .trim()
+      .toLowerCase();
+    const tier = rawLevel === 'minimal' ? 1 : rawLevel === 'detailed' ? 3 : 2;
+    const requiredTier =
+      params.category === 'security' || params.category === 'admin'
+        ? 1
+        : params.category === 'appointment'
+        ? 2
+        : 3;
+
+    if (tier < requiredTier) return;
+
+    const payloadDetails =
+      tier >= 3
+        ? { ...(params.details || {}), audit_level: 'Detailed', logged_at: new Date().toISOString() }
+        : { audit_level: tier === 1 ? 'Minimal' : 'Standard', logged_at: new Date().toISOString() };
+
+    await supabase.from('audit_logs').insert([
+      {
+        action: params.action,
+        entity: params.entity,
+        entity_id: params.entityId || null,
+        details: payloadDetails,
+      },
+    ]);
+  } catch {}
 }
 
 export async function searchPatientsDb(query: string): Promise<DbPatient[]> {

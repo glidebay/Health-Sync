@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { logAuditEvent } from './supabaseService';
 import { DbClinicLocation } from '@/types/database';
 
 export interface UnifiedClinicSettings {
@@ -135,11 +136,11 @@ export async function fetchUnifiedClinicSettings(
           auto_move_unattended: parseBool(cfg.auto_move_unattended, false),
           advance_booking_days: parseNum(cfg.max_advance_booking_days, 7),
           require_doctor_pin_for_rx: parseBool(cfg.require_doctor_pin_overlay, true),
-          pin_autolock_minutes: parseNum(cfg.pin_autolock_timeout_mins, 10),
+          pin_autolock_minutes: String(cfg.pin_autolock_timeout_mins ?? '').trim().toLowerCase() === 'never' ? 0 : parseNum(cfg.pin_autolock_timeout_mins, 0),
           whatsapp_enabled: true,
           pharmacy_realtime_stock: parseBool(cfg.auto_deduct_inventory, true),
           pharmacy_generic_alerts: true,
-          pharmacy_expiry_threshold_days: parseNum(cfg.pharmacy_low_stock_threshold, 60),
+          pharmacy_expiry_threshold_days: parseNum(cfg.pharmacy_low_stock_threshold, 10),
         };
       } else {
         settings = rpcData as UnifiedClinicSettings;
@@ -231,11 +232,13 @@ export async function fetchUnifiedClinicSettings(
       auto_move_unattended: parseBoolCfg(getCfg('auto_move_unattended'), false),
       advance_booking_days: parseNumCfg(getCfg('max_advance_booking_days') ?? getCfg('advance_booking_days'), 7),
       require_doctor_pin_for_rx: parseBoolCfg(getCfg('require_doctor_pin_overlay') ?? getCfg('require_doctor_pin_for_rx'), true),
-      pin_autolock_minutes: parseNumCfg(getCfg('pin_autolock_timeout_mins') ?? getCfg('pin_autolock_minutes'), 10),
+      pin_autolock_minutes: String(getCfg('pin_autolock_timeout_mins') ?? getCfg('pin_autolock_minutes') ?? '').trim().toLowerCase() === 'never'
+        ? 0
+        : parseNumCfg(getCfg('pin_autolock_timeout_mins') ?? getCfg('pin_autolock_minutes'), 0),
       whatsapp_enabled: parseBoolCfg(getCfg('whatsapp_booking_enabled'), true),
       pharmacy_realtime_stock: parseBoolCfg(getCfg('auto_deduct_inventory') ?? getCfg('pharmacy_realtime_stock_decrement'), true),
       pharmacy_generic_alerts: parseBoolCfg(getCfg('pharmacy_generic_molecule_alerts'), true),
-      pharmacy_expiry_threshold_days: parseNumCfg(getCfg('pharmacy_low_stock_threshold') ?? getCfg('pharmacy_expiry_threshold_days'), 60),
+      pharmacy_expiry_threshold_days: parseNumCfg(getCfg('pharmacy_low_stock_threshold') ?? getCfg('pharmacy_expiry_threshold_days'), 10),
     };
 
     return { success: true, settings };
@@ -305,17 +308,19 @@ export async function saveUnifiedClinicSettings(
       await supabase.from('clinic_locations').update(branchUpdates).eq('id', input.location_id);
     }
 
-    // C. Update app_config for operational flags (both branch-scoped and global keys)
+    // C. Update app_config for operational flags (strictly branch-scoped when location_id is present)
     const configEntries: { key: string; value: any }[] = [];
     const pushCfg = (key: string, value: any) => {
-      configEntries.push({ key, value });
       if (input.location_id) {
         configEntries.push({ key: `${key}::${input.location_id}`, value: String(value) });
+      } else {
+        configEntries.push({ key, value: String(value) });
       }
     };
     if (input.allow_quota_override !== undefined) pushCfg('allow_quota_override', input.allow_quota_override);
     if (input.auto_move_unattended !== undefined) pushCfg('auto_move_unattended', input.auto_move_unattended);
     if (input.require_doctor_pin_for_rx !== undefined) {
+      pushCfg('require_doctor_pin', input.require_doctor_pin_for_rx);
       pushCfg('require_doctor_pin_for_rx', input.require_doctor_pin_for_rx);
       pushCfg('require_doctor_pin_overlay', input.require_doctor_pin_for_rx);
     }
@@ -381,21 +386,17 @@ export async function saveUnifiedClinicSettings(
       } catch {}
     }
 
-    // D. Audit log entry
-    try {
-      await supabase.from('audit_logs').insert([
-        {
-          action: 'UPDATE_UNIFIED_SETTINGS',
-          entity: 'CLINIC_SETTINGS',
-          entity_id: input.location_id || input.clinic_id,
-          details: {
-            clinic_id: input.clinic_id,
-            location_id: input.location_id,
-            updated_at: new Date().toISOString(),
-          },
-        },
-      ]);
-    } catch {}
+    // D. Audit log entry (respects audit_log_level)
+    await logAuditEvent({
+      action: 'UPDATE_UNIFIED_SETTINGS',
+      entity: 'CLINIC_SETTINGS',
+      entityId: input.location_id || input.clinic_id,
+      category: 'admin',
+      details: {
+        clinic_id: input.clinic_id,
+        location_id: input.location_id,
+      },
+    });
 
     return { success: true, message: 'Settings saved successfully' };
   } catch (err: any) {

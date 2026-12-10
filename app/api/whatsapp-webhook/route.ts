@@ -115,6 +115,41 @@ export async function POST(req: NextRequest) {
       console.warn('Logging to whatsapp_requests failed:', logErr);
     }
 
+    // 4b. Respect per-branch Enable WhatsApp Auto-Responder setting
+    try {
+      const cfgKeys = [
+        ...(locationId
+          ? [
+              `whatsapp_booking_enabled::${locationId}`,
+              `enable_whatsapp_autoresponder::${locationId}`,
+              `enable_whatsapp_auto_responder::${locationId}`,
+            ]
+          : []),
+        'whatsapp_booking_enabled',
+        'enable_whatsapp_autoresponder',
+        'enable_whatsapp_auto_responder',
+      ];
+      const { data: cfgRows } = await supabase
+        .from('app_config')
+        .select('key, value')
+        .in('key', cfgKeys);
+      const cfgMap: Record<string, string> = {};
+      for (const r of cfgRows || []) cfgMap[r.key] = String(r.value);
+      const autoRespRaw =
+        (locationId
+          ? cfgMap[`whatsapp_booking_enabled::${locationId}`] ??
+            cfgMap[`enable_whatsapp_autoresponder::${locationId}`] ??
+            cfgMap[`enable_whatsapp_auto_responder::${locationId}`]
+          : undefined) ??
+        cfgMap.whatsapp_booking_enabled ??
+        cfgMap.enable_whatsapp_autoresponder ??
+        cfgMap.enable_whatsapp_auto_responder ??
+        'true';
+      if (autoRespRaw.trim().toLowerCase() === 'false') {
+        return NextResponse.json({ status: 'autoresponder_disabled', logged: true, locationId });
+      }
+    } catch {}
+
     // 5. Build Dynamic Automated Reply
     const appBaseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://healthsync.in';
     const bookingUrl = `${appBaseUrl}/book?branch=${encodeURIComponent(branchCode)}&phone=${encodeURIComponent(senderPhone)}`;

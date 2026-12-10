@@ -253,10 +253,10 @@ export function SettingsView({
               allow_quota_override: s.allow_quota_override ?? true,
               auto_move_unattended: s.auto_move_unattended ?? false,
               require_doctor_pin: s.require_doctor_pin_for_rx ?? true,
-              pin_lock_timeout_mins: String(s.pin_autolock_minutes ?? 10),
+              pin_lock_timeout_mins: (s.pin_autolock_minutes === 0 || s.pin_autolock_minutes === undefined || s.pin_autolock_minutes === null) ? 'Never' : String(s.pin_autolock_minutes),
               enable_whatsapp_autoresponder: s.whatsapp_enabled ?? true,
               auto_deduct_inventory: s.pharmacy_realtime_stock ?? true,
-              default_reorder_threshold: s.pharmacy_expiry_threshold_days ?? 60,
+              default_reorder_threshold: s.pharmacy_expiry_threshold_days ?? 10,
             };
             if (s.rx_calibrations) {
               patch.rx_template_fields =
@@ -482,7 +482,7 @@ export function SettingsView({
           allow_quota_override: formData.allow_quota_override,
           auto_move_unattended: formData.auto_move_unattended,
           require_doctor_pin_for_rx: formData.require_doctor_pin,
-          pin_autolock_minutes: parseInt(formData.pin_lock_timeout_mins, 10) || 10,
+          pin_autolock_minutes: String(formData.pin_lock_timeout_mins).trim().toLowerCase() === 'never' ? 0 : (parseInt(formData.pin_lock_timeout_mins, 10) || 0),
           whatsapp_enabled: formData.enable_whatsapp_autoresponder,
           pharmacy_realtime_stock: formData.auto_deduct_inventory,
           pharmacy_generic_alerts: true,

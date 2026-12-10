@@ -8,13 +8,17 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowUpRight,
+  Clock,
 } from 'lucide-react';
 import { Patient } from '@/types';
+import { DbDoctor } from '@/types/database';
 import { NumberedPagination } from '@/components/ui/pagination';
 import { formatPatientToken } from '@/lib/utils';
 import { fetchPatientAppointmentsFromDb } from '@/lib/supabaseService';
 import { supabase } from '@/lib/supabaseClient';
 import { EcgActionLoader } from '@/components/loading/EcgActionLoader';
+import { useClinic } from '@/context/ClinicContext';
+import { RescheduleModal, ReallocateStrategy } from '@/components/reception/RescheduleModal';
 
 interface QueueViewProps {
   queue: Patient[];
@@ -27,6 +31,19 @@ interface QueueViewProps {
   doctorName?: string;
   isDoctorAdmin?: boolean;
   doctors?: { id: string; full_name: string }[];
+  availableDoctors?: DbDoctor[];
+  onReschedulePatient?: (params: {
+    patientId: string;
+    strategy: ReallocateStrategy;
+    newSlotTime: string;
+    newDate?: string;
+    reason: string;
+    swapWithPatientId?: string;
+    delayMinutes?: number;
+    cascadeAll?: boolean;
+    setUrgentPriority?: boolean;
+    newDoctorId?: string | null;
+  }) => Promise<void> | void;
 }
 
 function getTodayIST(): string {
@@ -75,13 +92,28 @@ export function QueueView({
   doctorName,
   isDoctorAdmin = false,
   doctors = [],
+  availableDoctors = [],
+  onReschedulePatient,
 }: QueueViewProps) {
+  const { config } = useClinic();
   const todayIST = useMemo(() => getTodayIST(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayIST);
   const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<string>(() => doctorId || 'all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [dbPatients, setDbPatients] = useState<Patient[] | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [rescheduleTarget, setRescheduleTarget] = useState<Patient | null>(null);
+
+  const lateGraceMins = useMemo(() => {
+    const n = Number(config?.late_grace_period_mins);
+    return Number.isFinite(n) && n > 0 ? n : 15;
+  }, [config?.late_grace_period_mins]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
 
   // Keep filter synced when logged-in doctor changes; non-admin doctors are strictly locked to their own queue
   useEffect(() => {
@@ -102,6 +134,13 @@ export function QueueView({
     async (silent: boolean = false) => {
       if (!silent) setIsLoading(true);
       try {
+        if (config?.auto_move_unattended && selectedDate === todayIST) {
+          try {
+            await supabase.rpc('process_late_arrivals_and_unattended', {
+              p_location_id: locationId || null,
+            });
+          } catch {}
+        }
         const fetchedPatients = await fetchPatientAppointmentsFromDb({
           date: selectedDate,
           status: 'All',
@@ -116,7 +155,7 @@ export function QueueView({
         if (!silent) setIsLoading(false);
       }
     },
-    [selectedDate, effectiveDoctorId, locationId, clinicId]
+    [selectedDate, effectiveDoctorId, locationId, clinicId, config?.auto_move_unattended, todayIST]
   );
 
   useEffect(() => {
@@ -167,13 +206,28 @@ export function QueueView({
       return h * 60 + mins;
     };
 
+    const sortRule = String(config?.queue_sort_order || 'Scheduled Time').toLowerCase();
+
     return rawPatients
       .filter((p) => p.status !== 'Cancelled' && p.status !== 'Completed')
       .slice()
       .sort((a, b) => {
+        if (sortRule === 'arrival order' || sortRule === 'arrival_order') {
+          const aCreated = a.createdAt ? new Date(a.createdAt).getTime() : Number.MAX_SAFE_INTEGER;
+          const bCreated = b.createdAt ? new Date(b.createdAt).getTime() : Number.MAX_SAFE_INTEGER;
+          if (aCreated !== bCreated) return aCreated - bCreated;
+          return (a.queueTokenNo ?? Number.MAX_SAFE_INTEGER) - (b.queueTokenNo ?? Number.MAX_SAFE_INTEGER);
+        }
+
         const aUrgent = a.priority === 'Urgent' ? 0 : 1;
         const bUrgent = b.priority === 'Urgent' ? 0 : 1;
         if (aUrgent !== bUrgent) return aUrgent - bUrgent;
+
+        if (sortRule === 'vip first' || sortRule === 'vip_first') {
+          const aTok = a.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+          const bTok = b.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+          if (aTok !== bTok) return aTok - bTok;
+        }
 
         const aMins = parseSlotMinutes(a.time);
         const bMins = parseSlotMinutes(b.time);
@@ -181,7 +235,7 @@ export function QueueView({
 
         return (a.queueTokenNo ?? Number.MAX_SAFE_INTEGER) - (b.queueTokenNo ?? Number.MAX_SAFE_INTEGER);
       });
-  }, [rawPatients]);
+  }, [rawPatients, config?.queue_sort_order]);
 
   const totalPages = Math.max(1, Math.ceil(currentPatients.length / itemsPerPage));
 
@@ -320,6 +374,35 @@ export function QueueView({
                   (p.visitType || '').toLowerCase().includes('whatsapp') ||
                   (p.visitType || '').toLowerCase().includes('online');
 
+                let lateMinutes = 0;
+                if (selectedDate === todayIST && p.status === 'Waiting') {
+                  let scheduledMs: number | null = null;
+                  if (p.scheduledTime) {
+                    const parsed = Date.parse(p.scheduledTime);
+                    if (Number.isFinite(parsed)) scheduledMs = parsed;
+                  }
+                  if (scheduledMs === null && p.time) {
+                    const m = p.time.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+                    if (m) {
+                      let h = parseInt(m[1], 10);
+                      const mins = parseInt(m[2], 10);
+                      const period = (m[3] || '').toUpperCase();
+                      if (period === 'PM' && h < 12) h += 12;
+                      if (period === 'AM' && h === 12) h = 0;
+                      const istIso = `${todayIST}T${String(h).padStart(2, '0')}:${String(mins).padStart(2, '0')}:00+05:30`;
+                      const parsed = Date.parse(istIso);
+                      if (Number.isFinite(parsed)) scheduledMs = parsed;
+                    }
+                  }
+                  if (scheduledMs !== null) {
+                    const diffMins = Math.floor((nowTick - scheduledMs) / 60000);
+                    if (diffMins >= lateGraceMins) {
+                      lateMinutes = diffMins;
+                    }
+                  }
+                }
+                const isLate = lateMinutes > 0;
+
                 return (
                   <li key={p.id}>
                     <div
@@ -379,11 +462,29 @@ export function QueueView({
                               Urgent Priority
                             </li>
                           )}
+                          {isLate && (
+                            <li className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3 py-0.5 text-[11px] font-medium text-amber-800">
+                              <Clock className="size-3" aria-hidden />
+                              Late (+{lateMinutes}m)
+                            </li>
+                          )}
                         </ul>
                       </div>
 
-                      {/* Consult Action Button */}
-                      <div className="flex items-center justify-end sm:col-start-3 sm:row-start-1 lg:col-start-4">
+                      {/* Consult / Reallocate Action Buttons */}
+                      <div className="flex items-center justify-end gap-2 sm:col-start-3 sm:row-start-1 lg:col-start-4">
+                        {isLate && onReschedulePatient && !isCompleted && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRescheduleTarget(p);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100 cursor-pointer"
+                          >
+                            <span>Reallocate</span>
+                          </button>
+                        )}
                         {!isCompleted ? (
                           <button
                             type="button"
@@ -419,6 +520,22 @@ export function QueueView({
         itemsPerPage={itemsPerPage}
         itemName="patients"
       />
+
+      {onReschedulePatient && (
+        <RescheduleModal
+          isOpen={Boolean(rescheduleTarget)}
+          patient={rescheduleTarget}
+          queue={currentPatients}
+          availableDoctors={availableDoctors}
+          onClose={() => setRescheduleTarget(null)}
+          onReschedulePatient={async (params) => {
+            await onReschedulePatient(params);
+            setRescheduleTarget(null);
+            await loadData(true);
+            await onRefresh?.();
+          }}
+        />
+      )}
     </motion.section>
   );
 }

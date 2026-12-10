@@ -28,6 +28,8 @@ import {
   X,
 } from 'lucide-react';
 import { Patient } from '@/types';
+import { useClinic } from '@/context/ClinicContext';
+import { getCurrencySymbol } from '@/lib/utils';
 import { AnimatedCounter } from '@/components/common/AnimatedCounter';
 import { NumberedPagination } from '@/components/ui/pagination';
 import { staggerContainer, fadeScale } from '@/lib/constants';
@@ -200,8 +202,9 @@ function formatMonthKey(year: number, month1To12: number): string {
   return `${year}-${String(month1To12).padStart(2, '0')}`;
 }
 
-function formatINR(value: number): string {
-  return `₹${Math.round(value).toLocaleString('en-IN')}`;
+function formatCurrencyValue(value: number, symbol: string): string {
+  const locale = symbol === '₹' ? 'en-IN' : 'en-US';
+  return `${symbol}${Math.round(value).toLocaleString(locale)}`;
 }
 
 function formatHoursMins(totalMinutes: number): string {
@@ -564,6 +567,9 @@ export function AnalyticsView({
   clinicId,
   branchName,
 }: AnalyticsViewProps) {
+  const { config } = useClinic();
+  const currencySymbol = getCurrencySymbol(config?.currency_symbol);
+  const formatINR = (val: number) => formatCurrencyValue(val, currencySymbol);
   const cleanQuery = searchQuery.trim().toLowerCase();
   const [activeTab, setActiveTab] = useState<AnalyticsTab>('footfall');
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodDays>(30);

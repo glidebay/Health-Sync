@@ -100,3 +100,12 @@ export function getTodayIST(): string {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 }
+
+export function getCurrencySymbol(rawCurrency?: string | null): string {
+  const raw = String(rawCurrency || '').trim();
+  const upper = raw.toUpperCase();
+  if (upper.includes('USD') || raw.includes('$')) return '$';
+  if (upper.includes('AED')) return 'AED ';
+  if (upper.includes('SAR')) return 'SAR ';
+  return '₹';
+}

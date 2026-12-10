@@ -51,6 +51,7 @@ import {
   clearClinicSessionLocal,
   clearDoctorsCacheLocal,
   logoutDoctorSessionDb,
+  logAuditEvent,
 } from '@/lib/supabaseService';
 import {
   Patient,
@@ -1045,6 +1046,14 @@ function DashboardContent() {
     setPinErrorMessage('');
     setPinInput('');
     showToast('success', 'Chamber Unlocked', `Welcome Dr. ${docRes.doctor.full_name} (${isAdmin ? 'Admin' : 'Consultant'})`);
+    void logAuditEvent({
+      action: 'DOCTOR_PIN_UNLOCK',
+      entity: 'DOCTOR_SESSION',
+      entityId: docRes.doctor.id,
+      category: 'security',
+      auditLevel: config.audit_log_level,
+      details: { doctor_name: docRes.doctor.full_name, is_admin: isAdmin, location_id: activeBranchId },
+    });
 
     if (pendingConsultPatient) {
       const p = pendingConsultPatient;
@@ -1088,6 +1097,46 @@ function DashboardContent() {
     }
   };
 
+  useEffect(() => {
+    if (portalMode !== 'dashboard' || !isLoggedIn || !config.require_doctor_pin) return;
+    const rawTimeout = String(config.pin_lock_timeout_mins ?? '15').trim();
+    if (rawTimeout.toLowerCase() === 'never') return;
+    const timeoutMins = parseInt(rawTimeout, 10);
+    if (!Number.isFinite(timeoutMins) || timeoutMins <= 0) return;
+
+    const timeoutMs = timeoutMins * 60 * 1000;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let lastActivityAt = Date.now();
+
+    const scheduleLock = () => {
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        void handleLockDoctorSession();
+        showToast(
+          'warning',
+          'Session Auto-Locked',
+          `Locked after ${timeoutMins} min of inactivity. Enter Doctor PIN to resume.`
+        );
+      }, timeoutMs);
+    };
+
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastActivityAt < 1000) return;
+      lastActivityAt = now;
+      scheduleLock();
+    };
+
+    scheduleLock();
+    const events: (keyof WindowEventMap)[] = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((evt) => window.addEventListener(evt, onActivity, { passive: true }));
+
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      events.forEach((evt) => window.removeEventListener(evt, onActivity));
+    };
+  }, [portalMode, isLoggedIn, config.require_doctor_pin, config.pin_lock_timeout_mins]);
+
   const handleFullLogout = async () => {
     const savedDoc = getDoctorSessionLocal();
     clearClinicSessionLocal();
@@ -1125,6 +1174,44 @@ function DashboardContent() {
       await logoutDoctorSessionDb();
     }
   };
+
+  useEffect(() => {
+    if (portalMode !== 'dashboard') return;
+    const timeoutMins = Number(config.session_timeout_mins);
+    if (!Number.isFinite(timeoutMins) || timeoutMins <= 0) return;
+
+    const timeoutMs = timeoutMins * 60 * 1000;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let lastActivityAt = Date.now();
+
+    const scheduleLogout = () => {
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        void handleFullLogout();
+        showToast(
+          'warning',
+          'Session Timed Out',
+          `Signed out after ${timeoutMins} min of inactivity.`
+        );
+      }, timeoutMs);
+    };
+
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastActivityAt < 1000) return;
+      lastActivityAt = now;
+      scheduleLogout();
+    };
+
+    scheduleLogout();
+    const events: (keyof WindowEventMap)[] = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((evt) => window.addEventListener(evt, onActivity, { passive: true }));
+
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      events.forEach((evt) => window.removeEventListener(evt, onActivity));
+    };
+  }, [portalMode, config.session_timeout_mins]);
 
   const handleRegisterWalkin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1382,6 +1469,14 @@ function DashboardContent() {
   const handleCancelAppointment = async (patientId: string, reason: string) => {
     const result = await cancelAppointmentDb(patientId, reason);
     if (result.success) {
+      void logAuditEvent({
+        action: 'CANCEL_APPOINTMENT',
+        entity: 'APPOINTMENT',
+        entityId: patientId,
+        category: 'appointment',
+        auditLevel: config.audit_log_level,
+        details: { reason, freed_slot: result.freed_slot, location_id: currentLocation?.id },
+      });
       showToast(
         'success',
         'Appointment Cancelled',
@@ -1452,6 +1547,14 @@ function DashboardContent() {
     });
 
     if (result.success) {
+      void logAuditEvent({
+        action: strategy === 'emergency_shift' ? 'EMERGENCY_OVERRIDE' : 'RESCHEDULE_APPOINTMENT',
+        entity: 'APPOINTMENT',
+        entityId: patientId,
+        category: 'appointment',
+        auditLevel: config.audit_log_level,
+        details: { strategy, delayMinutes, newSlotTime, reason, location_id: currentLocation?.id },
+      });
       let toastTitle = 'Appointment Rescheduled';
       if (strategy === 'patient_late') {
         toastTitle = result.swapped_patient ? 'Slot Reallocated & Delayed' : 'Patient Delayed';
@@ -1647,10 +1750,13 @@ function DashboardContent() {
   const completeConsultation = async (nextVisitDate?: string) => {
     if (!activePatient) return;
 
-    await completeConsultationDb({
+    const shouldAutoDeduct = config.auto_deduct_inventory !== false;
+
+    const txRes = await completeConsultationDb({
       appointmentId: activePatient.id,
       notes: diagnosticNotes || 'Clinical examination normal. Prescription issued.',
       nextVisitDate,
+      autoDeductStock: shouldAutoDeduct,
       prescriptions: currentPrescription.map((p) => ({
         inventoryId: String(p.med.id),
         qty: p.qty,
@@ -1660,23 +1766,42 @@ function DashboardContent() {
       })),
     });
 
-    setInventory((prevInv) =>
-      prevInv.map((item) => {
-        const prescribed = currentPrescription.find((p) => String(p.med.id) === String(item.id));
-        if (prescribed) {
-          return { ...item, stock: Math.max(0, item.stock - prescribed.qty) };
-        }
-        return item;
-      })
-    );
+    void logAuditEvent({
+      action: 'COMPLETE_CONSULTATION',
+      entity: 'APPOINTMENT',
+      entityId: activePatient.id,
+      category: 'appointment',
+      auditLevel: config.audit_log_level,
+      details: {
+        prescription_count: currentPrescription.length,
+        auto_deducted: txRes.autoDeducted,
+        location_id: currentLocation?.id,
+      },
+    });
 
-    for (const p of currentPrescription) {
-      dispenseFefo({
-        medicineId: String(p.med.id),
-        requestedQty: p.qty,
-        referenceNumber: 'RX-' + (activePatient.tokenNumber || activePatient.patientNumber || 'CLINIC'),
-        responsibleUser: doctorProfile.name || 'Dr. Sunny',
-      });
+    const didDeduct = txRes.rpcHandledStock ? txRes.autoDeducted : shouldAutoDeduct;
+    if (didDeduct) {
+      setInventory((prevInv) =>
+        prevInv.map((item) => {
+          const prescribed = currentPrescription.find((p) => String(p.med.id) === String(item.id));
+          if (prescribed) {
+            return { ...item, stock: Math.max(0, item.stock - prescribed.qty) };
+          }
+          return item;
+        })
+      );
+
+      // Only run client-side dispenseFefo when the atomic SQL RPC was not available
+      if (!txRes.rpcHandledStock) {
+        for (const p of currentPrescription) {
+          dispenseFefo({
+            medicineId: String(p.med.id),
+            requestedQty: p.qty,
+            referenceNumber: 'RX-' + (activePatient.tokenNumber || activePatient.patientNumber || 'CLINIC'),
+            responsibleUser: doctorProfile.name || 'Dr. Sunny',
+          });
+        }
+      }
     }
 
     setQueue((prevQueue) =>
@@ -2467,10 +2592,12 @@ function DashboardContent() {
                       doctorName={doctorProfile.name}
                       isDoctorAdmin={isDoctorAdmin}
                       doctors={availableDoctors.map((d) => ({ id: d.id, full_name: d.full_name }))}
+                      availableDoctors={availableDoctors}
                       locationId={currentLocation?.id}
                       clinicId={currentClinicId || currentLocation?.clinic_id || undefined}
                       onStartConsultation={startConsultation}
                       onRefresh={handleRefreshDoctorQueue}
+                      onReschedulePatient={handleReschedulePatient}
                     />
                   )
                 )}
