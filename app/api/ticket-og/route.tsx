@@ -129,7 +129,7 @@ export async function GET(req: Request) {
             </div>
           </div>
 
-          {/* Right Token Stub */}
+          {/* Right Token  */}
           <div
             style={{
               width: '250px',
