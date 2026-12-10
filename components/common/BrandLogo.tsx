@@ -2,7 +2,6 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { HeartPulse } from 'lucide-react';
 
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
@@ -18,15 +17,9 @@ export function BrandLogo({
   onClick,
 }: BrandLogoProps) {
   const iconSizes = {
-    sm: 'w-8 h-8 rounded-xl',
-    md: 'w-11 h-11 rounded-2xl',
-    lg: 'w-16 h-16 sm:w-20 sm:h-20 rounded-2xl',
-  };
-
-  const svgSizes = {
-    sm: 'w-4 h-4 stroke-[2.2]',
-    md: 'w-6 h-6 stroke-[2.2]',
-    lg: 'w-9 h-9 sm:w-11 sm:h-11 stroke-[2.3]',
+    sm: 'w-8 h-8 rounded-xl p-1',
+    md: 'w-11 h-11 rounded-2xl p-1.5',
+    lg: 'w-16 h-16 sm:w-20 sm:h-20 rounded-2xl p-2',
   };
 
   const textSizes = {
@@ -43,9 +36,13 @@ export function BrandLogo({
       <motion.div
         whileHover={{ scale: 1.08, rotate: 6 }}
         whileTap={{ scale: 0.95 }}
-        className={`${iconSizes[size]} bg-blue-50 border border-blue-100 flex items-center justify-center text-[#2563EB] shadow-xs flex-shrink-0`}
+        className={`${iconSizes[size]} bg-white border border-blue-100 flex items-center justify-center shadow-xs flex-shrink-0 overflow-hidden`}
       >
-        <HeartPulse className={svgSizes[size]} />
+        <img
+          src="/images/healthsync-logo.png"
+          alt="HealthSync Logo"
+          className="w-full h-full object-contain"
+        />
       </motion.div>
       <div className="flex flex-col">
         <span className={`${textSizes[size]} tracking-tight text-[#16191E]`}>

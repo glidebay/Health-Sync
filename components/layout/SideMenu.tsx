@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HeartPulse, Lock, LogOut, ShieldCheck, CheckCircle2, LucideIcon } from 'lucide-react';
+import { Lock, LogOut, ShieldCheck, CheckCircle2, LucideIcon } from 'lucide-react';
 import { NavSection } from '@/types';
 import { navItemVariants } from '@/lib/constants';
 
@@ -65,9 +65,13 @@ export function SideMenu({
                   <motion.div
                     whileHover={{ scale: 1.08, rotate: 6 }}
                     whileTap={{ scale: 0.95 }}
-                    className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#2563EB] shadow-xs cursor-pointer flex-shrink-0"
+                    className="w-11 h-11 rounded-2xl bg-white border border-blue-100 p-1 flex items-center justify-center shadow-xs cursor-pointer flex-shrink-0 overflow-hidden"
                   >
-                    <HeartPulse className="w-6 h-6 stroke-[2.2]" />
+                    <img
+                      src="/images/healthsync-logo.png"
+                      alt="HealthSync Logo"
+                      className="w-full h-full object-contain"
+                    />
                   </motion.div>
                   <div className="flex flex-col">
                     <span className="text-xl font-bold tracking-tight text-[#16191E]">HealthSync</span>

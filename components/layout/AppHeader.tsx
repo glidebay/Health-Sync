@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { PanelLeft, HeartPulse, Search, LogIn, Lock, ChevronDown, Check } from 'lucide-react';
+import { PanelLeft, Search, LogIn, Lock, ChevronDown, Check } from 'lucide-react';
 import { NavSection, Patient, InventoryItem } from '@/types';
 import { DbClinicLocation } from '@/types/database';
 import { GlobalPatientSearch } from '@/components/common/GlobalPatientSearch';
@@ -154,8 +154,12 @@ export function AppHeader({
 
             {isMobile ? (
               <div className="flex items-center space-x-2 flex-shrink-0">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#2563EB] flex-shrink-0">
-                  <HeartPulse className="w-4 h-4 stroke-[2.2]" />
+                <div className="w-9 h-9 rounded-xl bg-white border border-blue-100 p-1 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                  <img
+                    src="/images/healthsync-logo.png"
+                    alt="HealthSync Logo"
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <span className="text-sm font-bold text-[#16191E] whitespace-nowrap">
                   {activeSectionLabel}

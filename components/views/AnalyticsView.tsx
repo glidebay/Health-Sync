@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import Chart, { ChartConfiguration, ChartType, Plugin, ScriptableContext } from 'chart.js/auto';
 import {
@@ -26,6 +26,13 @@ import {
   Link2,
   Gauge,
   X,
+  Search,
+  FileSpreadsheet,
+  FileText,
+  Eye,
+  Phone,
+  Printer,
+  Download,
 } from 'lucide-react';
 import { Patient } from '@/types';
 import { useClinic } from '@/context/ClinicContext';
@@ -34,6 +41,7 @@ import { AnimatedCounter } from '@/components/common/AnimatedCounter';
 import { NumberedPagination } from '@/components/ui/pagination';
 import { staggerContainer, fadeScale } from '@/lib/constants';
 import { fetchFullAnalyticsDashboardDb } from '@/lib/supabaseService';
+import { enterpriseCLMSService } from '@/lib/enterpriseCLMSService';
 import { supabase } from '@/lib/supabaseClient';
 import { getTodayIST } from '@/lib/utils';
 import { EcgActionLoader } from '@/components/loading/EcgActionLoader';
@@ -84,6 +92,12 @@ interface NormalizedAppointment {
   durationSource: 'measured' | 'recorded' | null;
   diagnosis: string | null;
   isLate: boolean;
+  patientAge?: number | null;
+  patientGender?: string;
+  clinicalNotes?: string;
+  medications?: string[];
+  scheduledTimeIso?: string;
+  nextVisitDate?: string | null;
 }
 
 interface PharmacySaleEvent {
@@ -148,6 +162,156 @@ const SERIES_PALETTE = ['#2563EB', '#10B981', '#F59E0B', '#6366F1', '#EC4899', '
 const CANCEL_PALETTE = ['#F43F5E', '#FB7185', '#F59E0B', '#6366F1', '#8B5CF6', '#94A3B8'];
 const DAY_MS = 86_400_000;
 const DOCTOR_TABLE_PAGE_SIZE = 5;
+
+function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
+  if (!rows.length || typeof window === 'undefined') return;
+  const keys = Object.keys(rows[0]);
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csv = [keys.join(','), ...rows.map((r) => keys.map((k) => esc(r[k])).join(','))].join('\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function downloadExcel(filename: string, sheetName: string, rows: Record<string, unknown>[]) {
+  if (!rows.length) return;
+  try {
+    const XLSX = await import('xlsx');
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+    XLSX.writeFile(wb, filename);
+  } catch (err) {
+    console.error('Excel export failed:', err);
+  }
+}
+
+function printTableReport(
+  title: string,
+  subtitle: string,
+  rows: Record<string, unknown>[],
+  generatedDate: string
+) {
+  if (!rows.length || typeof window === 'undefined') return;
+  const printWin = window.open('', '_blank', 'width=1050,height=760');
+  if (!printWin) return;
+  const keys = Object.keys(rows[0]);
+  const esc = (v: unknown) =>
+    String(v ?? '—')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const headHtml = keys.map((k) => `<th>${esc(k)}</th>`).join('');
+  const bodyHtml = rows
+    .map((r) => `<tr>${keys.map((k) => `<td>${esc(r[k])}</td>`).join('')}</tr>`)
+    .join('');
+
+  printWin.document.write(`<!doctype html>
+    <html>
+      <head>
+        <title>${esc(title)} (${esc(generatedDate)})</title>
+        <style>
+          @page { size: landscape; margin: 12mm; }
+          body { font-family: Arial, Helvetica, sans-serif; color: #16191E; margin: 0; padding: 16px; }
+          .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #E2E8F0; padding-bottom: 10px; margin-bottom: 14px; }
+          .hdr h1 { margin: 0; font-size: 18px; }
+          .hdr p { margin: 4px 0 0; font-size: 11px; color: #64748B; }
+          .meta { text-align: right; font-size: 11px; color: #475569; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          th { background: #F8FAFC; color: #475569; text-align: left; padding: 7px 8px; border-bottom: 1px solid #CBD5E1; font-size: 10px; text-transform: uppercase; }
+          td { padding: 7px 8px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
+        </style>
+      </head>
+      <body>
+        <div class="hdr">
+          <div>
+            <h1>${esc(title)}</h1>
+            <p>${esc(subtitle)}</p>
+          </div>
+          <div class="meta">
+            <div>Generated: ${esc(generatedDate)}</div>
+            <div>Rows: ${rows.length}</div>
+          </div>
+        </div>
+        <table>
+          <thead><tr>${headHtml}</tr></thead>
+          <tbody>${bodyHtml}</tbody>
+        </table>
+        <script>window.onload = function() { window.print(); };</script>
+      </body>
+    </html>`);
+  printWin.document.close();
+}
+
+function InventoryExportActions({
+  title,
+  subtitle,
+  filePrefix,
+  sheetName,
+  rows,
+  todayIST,
+}: {
+  title: string;
+  subtitle: string;
+  filePrefix: string;
+  sheetName: string;
+  rows: Record<string, unknown>[];
+  todayIST: string;
+}) {
+  const disabled = rows.length === 0;
+  return (
+    <div className="flex items-center gap-1.5 flex-shrink-0">
+      <button
+        type="button"
+        onClick={() => void downloadExcel(`${filePrefix}-${todayIST}.xlsx`, sheetName, rows)}
+        disabled={disabled}
+        title="Download Excel"
+        aria-label={`Download ${title} Excel`}
+        className="p-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+      >
+        <FileSpreadsheet className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => printTableReport(title, subtitle, rows, todayIST)}
+        disabled={disabled}
+        title="Download PDF"
+        aria-label={`Download ${title} PDF`}
+        className="p-1.5 rounded-lg border border-blue-200 bg-blue-50 text-[#2563EB] hover:bg-blue-100/70 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+      >
+        <FileText className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => printTableReport(title, subtitle, rows, todayIST)}
+        disabled={disabled}
+        title="Print"
+        aria-label={`Print ${title}`}
+        className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#2563EB] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+      >
+        <Printer className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => downloadCsv(`${filePrefix}-${todayIST}.csv`, rows)}
+        disabled={disabled}
+        title="Download CSV"
+        aria-label={`Download ${title} CSV`}
+        className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#2563EB] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+      >
+        <Download className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+}
 
 function getPaginatedSlice<T>(rows: T[], currentPage: number, pageSize: number) {
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
@@ -524,6 +688,10 @@ function buildSampleDataset(anchorYmd: string): {
         durationSource: isCompleted ? 'measured' : null,
         diagnosis: isCompleted ? diagnoses[i % diagnoses.length] : null,
         isLate: isCompleted && i % 9 === 2,
+        patientAge: 22 + (i % 45),
+        patientGender: i % 2 === 0 ? 'Female' : 'Male',
+        clinicalNotes: isCompleted ? `${diagnoses[i % diagnoses.length]} consultation completed.` : '',
+        medications: isCompleted ? [`${meds[(i + mIdx) % meds.length].name} (${2 + (i % 4)})`] : [],
       });
 
       if (isWa) {
@@ -593,6 +761,22 @@ export function AnalyticsView({
   const [doctorQuotaPage, setDoctorQuotaPage] = useState<number>(1);
   const [overviewDateFilter, setOverviewDateFilter] = useState<string>('');
   const [overviewDoctorId, setOverviewDoctorId] = useState<string>('');
+  const [patientSearch, setPatientSearch] = useState<string>('');
+  const [patientFromDate, setPatientFromDate] = useState<string>('');
+  const [patientToDate, setPatientToDate] = useState<string>('');
+  const [patientRecordsPage, setPatientRecordsPage] = useState<number>(1);
+  const [selectedPatientRecord, setSelectedPatientRecord] = useState<NormalizedAppointment | null>(null);
+  const [modalRxByApptId, setModalRxByApptId] = useState<Map<string, string[]>>(new Map());
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
+  const [pharmacySubTab, setPharmacySubTab] = useState<'overview' | 'expiry' | 'movement' | 'purchases' | 'reorder'>('overview');
+  const [deadStockPage, setDeadStockPage] = useState<number>(1);
+  const [expiryPage, setExpiryPage] = useState<number>(1);
+  const [supplierPage, setSupplierPage] = useState<number>(1);
+  const [reorderPage, setReorderPage] = useState<number>(1);
+  const [invMeds, setInvMeds] = useState<Record<string, unknown>[]>([]);
+  const [invBatches, setInvBatches] = useState<Record<string, unknown>[]>([]);
+  const [invMovements, setInvMovements] = useState<Record<string, unknown>[]>([]);
+  const [invPurchases, setInvPurchases] = useState<Record<string, unknown>[]>([]);
 
   const resetDoctorPages = () => {
     setDoctorSummaryPage(1);
@@ -651,6 +835,8 @@ export function AnalyticsView({
         let batchRows: any[] = [];
         let rxRows: any[] = [];
         let movRows: any[] = [];
+        let purchaseRows: Record<string, unknown>[] = [];
+        let patientRows: Record<string, unknown>[] = [];
 
         if (hasSingleCallPayload) {
           branchRows = Array.isArray(rpcData.branches) ? rpcData.branches : [];
@@ -663,6 +849,7 @@ export function AnalyticsView({
           batchRows = Array.isArray(rpcData.medicine_batches) ? rpcData.medicine_batches : [];
           rxRows = Array.isArray(rpcData.prescribed_medications) ? rpcData.prescribed_medications : [];
           movRows = Array.isArray(rpcData.stock_movements) ? rpcData.stock_movements : [];
+          patientRows = Array.isArray(rpcData.patients) ? rpcData.patients : [];
         } else {
           // 2. Fallback: Direct table queries if single-call RPC is not yet deployed
           let locQuery = supabase
@@ -717,22 +904,27 @@ export function AnalyticsView({
             movRes,
             logsRes,
             waRes,
+            purchaseRes,
           ] = await Promise.allSettled([
             locQuery,
             docQuery,
             apptQuery,
-            supabase.from('prescribed_medications').select('appointment_id, inventory_id, dispensed_quantity, medicine_name, created_at').limit(5000),
+            supabase.from('prescribed_medications').select('*').limit(5000),
             supabase.from('inventory').select('*').limit(2000),
-            supabase.from('medicines').select('id, brand_name, generic_name, clinic_id').limit(2000),
-            supabase.from('medicine_batches').select('id, medicine_id, available_quantity, purchase_price, selling_price, clinic_id, location_id').limit(3000),
+            supabase.from('medicines').select('*').limit(2000),
+            supabase.from('medicine_batches').select('*').limit(3000),
             supabase
               .from('stock_movements')
-              .select('medicine_id, batch_id, movement_type, quantity, date')
-              .eq('movement_type', 'Dispensing')
+              .select('*')
               .gte('date', sixMonthsStartIso)
               .limit(5000),
             supabase.from('appointment_logs').select('appointment_id, reason, action, logged_at').limit(3000),
             waQuery,
+            supabase
+              .from('purchase_records')
+              .select('*')
+              .gte('purchase_date', sixMonthsStartIso.slice(0, 10))
+              .limit(3000),
           ]);
 
           if (locRes.status === 'fulfilled' && !locRes.value.error && Array.isArray(locRes.value.data)) {
@@ -769,9 +961,95 @@ export function AnalyticsView({
           if (movRes.status === 'fulfilled' && !movRes.value.error && Array.isArray(movRes.value.data)) {
             movRows = movRes.value.data;
           }
+          if (purchaseRes.status === 'fulfilled' && !purchaseRes.value.error && Array.isArray(purchaseRes.value.data)) {
+            purchaseRows = purchaseRes.value.data;
+          }
         }
 
         if (!isMounted) return;
+
+        if (hasSingleCallPayload) {
+          const [pRes, mFullRes, bFullRes, sFullRes, rxFullRes] = await Promise.allSettled([
+            supabase.from('purchase_records').select('*').gte('purchase_date', sixMonthsStartIso.slice(0, 10)).limit(3000),
+            supabase.from('medicines').select('*').limit(2000),
+            supabase.from('medicine_batches').select('*').limit(3000),
+            supabase.from('stock_movements').select('*').gte('date', sixMonthsStartIso).limit(5000),
+            supabase.from('prescribed_medications').select('*').limit(5000),
+          ]);
+          if (pRes.status === 'fulfilled' && !pRes.value.error && Array.isArray(pRes.value.data)) {
+            purchaseRows = pRes.value.data;
+          }
+          if (mFullRes.status === 'fulfilled' && !mFullRes.value.error && Array.isArray(mFullRes.value.data) && mFullRes.value.data.length > 0) {
+            medRows = mFullRes.value.data;
+          }
+          if (bFullRes.status === 'fulfilled' && !bFullRes.value.error && Array.isArray(bFullRes.value.data) && bFullRes.value.data.length > 0) {
+            batchRows = bFullRes.value.data;
+          }
+          if (sFullRes.status === 'fulfilled' && !sFullRes.value.error && Array.isArray(sFullRes.value.data) && sFullRes.value.data.length > 0) {
+            movRows = sFullRes.value.data;
+          }
+          if (rxFullRes.status === 'fulfilled' && !rxFullRes.value.error && Array.isArray(rxFullRes.value.data) && rxFullRes.value.data.length > 0) {
+            rxRows = rxFullRes.value.data;
+          }
+        }
+        if (!isMounted) return;
+
+        setInvMeds(medRows);
+        setInvBatches(batchRows);
+        setInvMovements(movRows);
+        setInvPurchases(purchaseRows);
+
+        if (patientRows.length === 0 && apptRows.length > 0) {
+          const patientRes = await supabase
+            .from('patients')
+            .select('id, full_name, phone_number, age, gender')
+            .limit(5000);
+          if (!patientRes.error && Array.isArray(patientRes.data)) {
+            patientRows = patientRes.data;
+          }
+        }
+        if (!isMounted) return;
+
+        const patientById = new Map<string, { fullName: string; phone: string; age: number | null; gender: string }>();
+        for (const p of patientRows) {
+          if (!p?.id) continue;
+          patientById.set(String(p.id), {
+            fullName: String(p.full_name || '').trim(),
+            phone: String(p.phone_number || p.phone || '').trim(),
+            age: typeof p.age === 'number' ? p.age : p.age ? Number(p.age) || null : null,
+            gender: String(p.gender || '').trim(),
+          });
+        }
+
+        const invMedLookup = new Map<string, string>();
+        for (const inv of invRows) {
+          if (inv?.id) invMedLookup.set(String(inv.id), String(inv.brand_name || inv.generic_name || 'Medicine'));
+        }
+        for (const m of medRows) {
+          if (m?.id) invMedLookup.set(String(m.id), String(m.brand_name || m.generic_name || 'Medicine'));
+        }
+
+        const rxMedsByApptId = new Map<string, string[]>();
+        for (const rx of rxRows) {
+          if (!rx?.appointment_id) continue;
+          const aId = String(rx.appointment_id);
+          const fallbackName =
+            (rx.inventory_id && invMedLookup.get(String(rx.inventory_id))) ||
+            (rx.medicine_id && invMedLookup.get(String(rx.medicine_id))) ||
+            'Prescribed Medicine';
+          const medLabel = String(rx.medicine_name || fallbackName).trim();
+          const qty = Number(rx.dispensed_quantity) || 0;
+          const instr = [rx.dosage, rx.frequency, rx.duration, rx.instructions]
+            .map((v) => String(v || '').trim())
+            .filter(Boolean)
+            .join(' • ');
+          const qtyPart = qty > 0 ? ` ×${qty}` : '';
+          const instrPart = instr ? ` (${instr})` : '';
+          const entry = `${medLabel}${qtyPart}${instrPart}`;
+          const list = rxMedsByApptId.get(aId) || [];
+          list.push(entry);
+          rxMedsByApptId.set(aId, list);
+        }
 
         if (branchRows.length > 0) {
           setBranches(
@@ -832,13 +1110,14 @@ export function AnalyticsView({
 
               let durationMins: number | null = null;
               let durationSource: 'measured' | 'recorded' | null = null;
-              if (row.started_at && row.completed_at) {
+              const effectiveEnd = row.completed_at || (isCompleted ? row.updated_at : null);
+              if (row.started_at && effectiveEnd) {
                 const startMs = new Date(row.started_at).getTime();
-                const endMs = new Date(row.completed_at).getTime();
+                const endMs = new Date(effectiveEnd).getTime();
                 if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs) {
-                  const diffMins = Math.round((endMs - startMs) / 60000);
-                  if (diffMins >= 1 && diffMins <= 180) {
-                    durationMins = diffMins;
+                  const rawDiff = Math.round((endMs - startMs) / 60000);
+                  if (rawDiff <= 180) {
+                    durationMins = Math.max(1, rawDiff);
                     durationSource = 'measured';
                   }
                 }
@@ -852,12 +1131,17 @@ export function AnalyticsView({
               const cancelReason = isCancelled
                 ? String(row.cancellation_reason || 'Unspecified Reason').trim()
                 : null;
+              const pId = String(row.patient_id || '');
+              const pInfo = pId ? patientById.get(pId) : undefined;
+              const rawPatientName = String(row.patient_name || row.full_name || pInfo?.fullName || '').trim();
+              const rawPhone = String(row.phone_number || row.phone || pInfo?.phone || '').trim();
+              const rawNotes = String(row.clinical_notes || '').trim();
 
               const apptObj: NormalizedAppointment = {
                 id: apptId,
-                patientId: String(row.patient_id || ''),
-                patientName: '',
-                phone: '',
+                patientId: pId,
+                patientName: rawPatientName,
+                phone: rawPhone,
                 branchId: String(row.location_id || locationId || ''),
                 doctorId: String(row.doctor_id || ''),
                 status,
@@ -876,6 +1160,12 @@ export function AnalyticsView({
                 durationSource,
                 diagnosis: isCompleted ? classifyDiagnosis(row.clinical_notes) : null,
                 isLate: lateApptIds.has(apptId),
+                patientAge: pInfo?.age ?? null,
+                patientGender: pInfo?.gender || '',
+                clinicalNotes: rawNotes,
+                medications: rxMedsByApptId.get(apptId) || [],
+                scheduledTimeIso: String(row.scheduled_time || row.created_at || ''),
+                nextVisitDate: row.next_visit_date ? String(row.next_visit_date).slice(0, 10) : null,
               };
               normalizedAppts.push(apptObj);
               apptMetaById.set(apptId, apptObj);
@@ -996,7 +1286,8 @@ export function AnalyticsView({
 
         if (salesList.length === 0) {
           for (const mv of movRows) {
-            const qty = Number(mv.quantity) || 0;
+            if (String(mv.movement_type || '').toLowerCase() !== 'dispensing') continue;
+            const qty = Math.abs(Number(mv.quantity) || 0);
             if (qty <= 0) continue;
             const ist = parseISTDateAndHour(mv.date);
             if (!ist) continue;
@@ -1769,6 +2060,692 @@ export function AnalyticsView({
     [queueMetrics.quotaRows, doctorQuotaPage]
   );
 
+  const patientRecordsData = useMemo(() => {
+    const branchNameLookup = new Map<string, string>();
+    for (const b of activeBranches) branchNameLookup.set(b.id, b.name);
+    const doctorNameLookup = new Map<string, string>();
+    for (const d of activeDoctors) doctorNameLookup.set(d.id, d.name);
+
+    const useCustomRange = Boolean(patientFromDate || patientToDate);
+    const baseSource = useCustomRange
+      ? allScopedWithCancelled.filter((a) => {
+          if (selectedBranchId && a.branchId !== selectedBranchId) return false;
+          if (patientFromDate && a.dateKey < patientFromDate) return false;
+          if (patientToDate && a.dateKey > patientToDate) return false;
+          return true;
+        })
+      : periodAllWithCancelled;
+
+    const q = patientSearch.trim().toLowerCase();
+
+    const rows = baseSource
+      .map((a) => {
+        const bName = branchNameLookup.get(a.branchId) || branchName || 'Main Branch';
+        const dName = doctorNameLookup.get(a.doctorId) || 'Assigned Doctor';
+        return {
+          ...a,
+          branchName: bName,
+          doctorName: dName,
+        };
+      })
+      .filter((item) => {
+        if (q) {
+          const medsText = (item.medications || []).join(' ').toLowerCase();
+          const haystack = [
+            item.patientName,
+            item.phone,
+            item.id,
+            item.doctorName,
+            item.branchName,
+            item.diagnosis || '',
+            item.clinicalNotes || '',
+            item.cancellationReason || '',
+            medsText,
+            item.status,
+            item.dateKey,
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (b.dateKey !== a.dateKey) return b.dateKey.localeCompare(a.dateKey);
+        return (b.hour ?? -1) - (a.hour ?? -1);
+      });
+
+    const uniqueKeys = new Set<string>();
+    let completedCount = 0;
+    let withRxCount = 0;
+
+    for (const r of rows) {
+      const key = r.patientId || `${r.patientName.toLowerCase()}-${r.phone}`;
+      if (key) uniqueKeys.add(key);
+      if (r.isCompleted) completedCount += 1;
+      if ((r.medications || []).length > 0) withRxCount += 1;
+    }
+
+    return {
+      rows,
+      totalConsultations: rows.length,
+      uniquePatients: uniqueKeys.size,
+      completedCount,
+      withRxCount,
+    };
+  }, [
+    activeBranches,
+    activeDoctors,
+    allScopedWithCancelled,
+    periodAllWithCancelled,
+    selectedBranchId,
+    branchName,
+    patientFromDate,
+    patientToDate,
+    patientSearch,
+  ]);
+
+  const pagedPatientRecords = useMemo(
+    () => getPaginatedSlice(patientRecordsData.rows, patientRecordsPage, 5),
+    [patientRecordsData.rows, patientRecordsPage]
+  );
+
+  const inventoryAnalytics = useMemo(() => {
+    const now = Date.now();
+    const fromDateKey = new Date(now - selectedPeriod * DAY_MS).toISOString().slice(0, 10);
+
+    const meds = invMeds.filter((m) => {
+      if (m.is_active === false) return false;
+      if (clinicId && m.clinic_id && String(m.clinic_id) !== clinicId) return false;
+      if (selectedBranchId && m.location_id && String(m.location_id) !== selectedBranchId) return false;
+      return true;
+    });
+
+    const medMap = new Map<string, Record<string, unknown>>();
+    for (const m of meds) {
+      if (m.id) medMap.set(String(m.id), m);
+    }
+
+    const batches = invBatches.filter((x) => {
+      const mId = String(x.medicine_id || '');
+      if (!medMap.has(mId)) return false;
+      if (selectedBranchId && x.location_id && String(x.location_id) !== selectedBranchId) return false;
+      return true;
+    });
+
+    const live = batches.filter((x) => {
+      if (!x.expiry_date) return true;
+      const expMs = new Date(String(x.expiry_date)).getTime();
+      return Number.isNaN(expMs) || expMs >= now;
+    });
+
+    const expired = batches.filter((x) => {
+      if (!x.expiry_date) return false;
+      const expMs = new Date(String(x.expiry_date)).getTime();
+      return !Number.isNaN(expMs) && expMs < now && (Number(x.available_quantity) || 0) > 0;
+    });
+
+    const dispensed: Record<string, number> = {};
+    const flowMap: Record<string, { day: string; inQty: number; outQty: number }> = {};
+    let wasteQty = 0;
+
+    for (const mv of invMovements) {
+      const mId = String(mv.medicine_id || '');
+      if (!medMap.has(mId)) continue;
+      const d = String(mv.date || '').slice(0, 10);
+      if (d && d < fromDateKey) continue;
+      const rawQty = Number(mv.quantity) || 0;
+      const q = Math.abs(rawQty);
+      const mType = String(mv.movement_type || '');
+
+      if (d) {
+        if (!flowMap[d]) flowMap[d] = { day: d.slice(5), inQty: 0, outQty: 0 };
+        if (mType === 'Purchase' || (mType === 'Return' && rawQty > 0)) {
+          flowMap[d].inQty += q;
+        } else {
+          flowMap[d].outQty += q;
+        }
+      }
+      if (mType === 'Dispensing') {
+        dispensed[mId] = (dispensed[mId] || 0) + q;
+      }
+      if (mType === 'Expired Stock' || mType === 'Damaged Stock') {
+        wasteQty += q;
+      }
+    }
+
+    const stockQtyByMed: Record<string, number> = {};
+    for (const x of live) {
+      const mId = String(x.medicine_id || '');
+      stockQtyByMed[mId] = (stockQtyByMed[mId] || 0) + (Number(x.available_quantity) || 0);
+    }
+
+    const avgCostForMed = (medId: string) => {
+      const mBatches = batches.filter(
+        (x) => String(x.medicine_id || '') === medId && (Number(x.available_quantity) || 0) > 0
+      );
+      const totalQ = mBatches.reduce((s, x) => s + (Number(x.available_quantity) || 0), 0);
+      if (!totalQ) return 0;
+      const totalV = mBatches.reduce(
+        (s, x) => s + (Number(x.available_quantity) || 0) * (Number(x.purchase_price) || 0),
+        0
+      );
+      return totalV / totalQ;
+    };
+
+    const rows = meds.map((m) => {
+      const id = String(m.id);
+      const qty = stockQtyByMed[id] || 0;
+      const disp = dispensed[id] || 0;
+      const perDay = disp / selectedPeriod;
+      const min = Number(m.minimum_stock_level) || 0;
+      const sellingPrice = Number(m.selling_price) || 0;
+      return {
+        id,
+        name: String(m.brand_name || m.generic_name || 'Medicine'),
+        generic: String(m.generic_name || ''),
+        category: String(m.category || 'General'),
+        qty,
+        min,
+        dispensed: disp,
+        daysLeft: perDay > 0 ? Math.floor(qty / perDay) : null,
+        suggest: Math.max(0, Math.ceil(perDay * 30 - qty)),
+        margin: sellingPrice > 0 ? ((sellingPrice - avgCostForMed(id)) / sellingPrice) * 100 : 0,
+      };
+    });
+
+    const val = (arr: Record<string, unknown>[]) =>
+      arr.reduce((s, x) => s + (Number(x.available_quantity) || 0) * (Number(x.purchase_price) || 0), 0);
+
+    const cost = val(live);
+    const retail = live.reduce(
+      (s, x) => s + (Number(x.available_quantity) || 0) * (Number(x.selling_price) || 0),
+      0
+    );
+    const lowRows = rows.filter((r) => r.qty > 0 && r.qty < r.min);
+    const outRows = rows.filter((r) => r.qty === 0);
+
+    const soon = (days: number) =>
+      live.filter((x) => {
+        if (!x.expiry_date) return false;
+        const expMs = new Date(String(x.expiry_date)).getTime();
+        return !Number.isNaN(expMs) && expMs - now <= days * DAY_MS;
+      });
+
+    const expiryList = [...soon(90), ...expired]
+      .map((x) => {
+        const med = medMap.get(String(x.medicine_id || ''));
+        const qty = Number(x.available_quantity) || 0;
+        const expStr = String(x.expiry_date || '');
+        const expMs = new Date(expStr).getTime();
+        return {
+          medicine: String(med?.brand_name || med?.generic_name || 'Medicine'),
+          batch: String(x.batch_number || '—'),
+          expiry: expStr.slice(0, 10) || '—',
+          qty,
+          value: qty * (Number(x.purchase_price) || 0),
+          status: !Number.isNaN(expMs) && expMs < now ? 'Expired' : 'Expiring',
+        };
+      })
+      .sort((p, q) => new Date(p.expiry).getTime() - new Date(q.expiry).getTime());
+
+    const catMap: Record<string, number> = {};
+    for (const x of live) {
+      const med = medMap.get(String(x.medicine_id || ''));
+      const cat = String(med?.category || 'General');
+      catMap[cat] = (catMap[cat] || 0) + (Number(x.available_quantity) || 0) * (Number(x.purchase_price) || 0);
+    }
+
+    const spendMap: Record<string, number> = {};
+    const supMap: Record<string, number> = {};
+    let boughtQty = 0;
+
+    for (const p of invPurchases) {
+      if (clinicId && p.clinic_id && String(p.clinic_id) !== clinicId) continue;
+      if (selectedBranchId && p.location_id && String(p.location_id) !== selectedBranchId) continue;
+      const pDate = String(p.purchase_date || '');
+      if (pDate && pDate < fromDateKey) continue;
+      const mo = pDate.slice(0, 7) || 'Unknown';
+      const amt = Number(p.total_purchase_amount) || 0;
+      const sup = String(p.supplier_name || 'Direct Supplier');
+      spendMap[mo] = (spendMap[mo] || 0) + amt;
+      supMap[sup] = (supMap[sup] || 0) + amt;
+      boughtQty += Number(p.quantity_purchased) || 0;
+    }
+
+    return {
+      rows,
+      cost,
+      retail,
+      lowRows,
+      outRows,
+      expiryList,
+      exp: {
+        expired: val(expired),
+        d30: val(soon(30)),
+        d60: val(soon(60)),
+        d90: val(soon(90)),
+        expiredN: expired.length,
+      },
+      flow: Object.values(flowMap).sort((p, q) => p.day.localeCompare(q.day)),
+      top: [...rows].sort((p, q) => q.dispensed - p.dispensed).filter((r) => r.dispensed > 0).slice(0, 10),
+      dead: rows.filter((r) => r.qty > 0 && r.dispensed === 0),
+      cats: Object.entries(catMap)
+        .map(([name, value]) => ({ name, value }))
+        .sort((p, q) => q.value - p.value),
+      spend: Object.entries(spendMap)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([month, amount]) => ({ month, amount })),
+      suppliers: Object.entries(supMap)
+        .map(([name, amount]) => ({ name, amount }))
+        .sort((p, q) => q.amount - p.amount),
+      wastePct: boughtQty > 0 ? (wasteQty / boughtQty) * 100 : 0,
+      reorder: rows
+        .filter((r) => (r.min > 0 && r.qty < r.min) || (r.daysLeft !== null && r.daysLeft <= 14))
+        .sort((p, q) => (p.daysLeft ?? 0) - (q.daysLeft ?? 0)),
+    };
+  }, [invMeds, invBatches, invMovements, invPurchases, selectedPeriod, selectedBranchId, clinicId]);
+
+  const pagedDeadStock = useMemo(
+    () => getPaginatedSlice(inventoryAnalytics.dead, deadStockPage, DOCTOR_TABLE_PAGE_SIZE),
+    [inventoryAnalytics.dead, deadStockPage]
+  );
+
+  const pagedExpiryList = useMemo(
+    () => getPaginatedSlice(inventoryAnalytics.expiryList, expiryPage, DOCTOR_TABLE_PAGE_SIZE),
+    [inventoryAnalytics.expiryList, expiryPage]
+  );
+
+  const pagedSuppliers = useMemo(
+    () => getPaginatedSlice(inventoryAnalytics.suppliers, supplierPage, DOCTOR_TABLE_PAGE_SIZE),
+    [inventoryAnalytics.suppliers, supplierPage]
+  );
+
+  const pagedReorder = useMemo(
+    () => getPaginatedSlice(inventoryAnalytics.reorder, reorderPage, DOCTOR_TABLE_PAGE_SIZE),
+    [inventoryAnalytics.reorder, reorderPage]
+  );
+
+  const invCategoryChartData: ChartConfiguration<'doughnut'>['data'] = useMemo(
+    () => ({
+      labels: inventoryAnalytics.cats.map((c) => c.name),
+      datasets: [
+        {
+          data: inventoryAnalytics.cats.map((c) => Math.round(c.value)),
+          backgroundColor: inventoryAnalytics.cats.map((_, i) => SERIES_PALETTE[i % SERIES_PALETTE.length]),
+          borderWidth: 2,
+          borderColor: '#FFFFFF',
+          hoverOffset: 6,
+        },
+      ],
+    }),
+    [inventoryAnalytics.cats]
+  );
+
+  const invTopDispensedChartData: ChartConfiguration<'bar'>['data'] = useMemo(
+    () => ({
+      labels: inventoryAnalytics.top.map((r) => r.name),
+      datasets: [
+        {
+          label: 'Units Dispensed',
+          data: inventoryAnalytics.top.map((r) => r.dispensed),
+          backgroundColor: 'rgba(16, 185, 129, 0.88)',
+          borderRadius: 6,
+          barThickness: 18,
+        },
+      ],
+    }),
+    [inventoryAnalytics.top]
+  );
+
+  const invMovementChartData: ChartConfiguration<'line'>['data'] = useMemo(
+    () => ({
+      labels: inventoryAnalytics.flow.map((f) => f.day),
+      datasets: [
+        {
+          label: 'Stock In',
+          data: inventoryAnalytics.flow.map((f) => f.inQty),
+          borderColor: '#10B981',
+          backgroundColor: 'rgba(16, 185, 129, 0.12)',
+          borderWidth: 2,
+          tension: 0.3,
+          pointRadius: 2,
+          fill: true,
+        },
+        {
+          label: 'Stock Out',
+          data: inventoryAnalytics.flow.map((f) => f.outQty),
+          borderColor: '#F59E0B',
+          backgroundColor: 'rgba(245, 158, 11, 0.08)',
+          borderWidth: 2,
+          tension: 0.3,
+          pointRadius: 2,
+          fill: false,
+        },
+      ],
+    }),
+    [inventoryAnalytics.flow]
+  );
+
+  const invSpendChartData: ChartConfiguration<'bar'>['data'] = useMemo(
+    () => ({
+      labels: inventoryAnalytics.spend.map((s) => s.month),
+      datasets: [
+        {
+          label: 'Purchase Spend (INR)',
+          data: inventoryAnalytics.spend.map((s) => Math.round(s.amount)),
+          backgroundColor: 'rgba(37, 99, 235, 0.88)',
+          borderRadius: 6,
+          maxBarThickness: 38,
+        },
+      ],
+    }),
+    [inventoryAnalytics.spend]
+  );
+
+  const getPatientHistoryForRecord = useCallback(
+    (record: NormalizedAppointment) => {
+      const branchNameLookup = new Map<string, string>();
+      for (const b of activeBranches) branchNameLookup.set(b.id, b.name);
+      const doctorNameLookup = new Map<string, string>();
+      for (const d of activeDoctors) doctorNameLookup.set(d.id, d.name);
+
+      const targetId = record.patientId;
+      const targetPhone = record.phone;
+      const targetName = record.patientName.toLowerCase();
+
+      return allScopedWithCancelled
+        .filter((a) => {
+          if (targetId && a.patientId) return a.patientId === targetId;
+          if (targetPhone && a.phone) return a.phone === targetPhone;
+          return a.patientName.toLowerCase() === targetName;
+        })
+        .map((a) => {
+          const modalMeds = modalRxByApptId.get(a.id);
+          return {
+            ...a,
+            medications: modalMeds && modalMeds.length > 0 ? modalMeds : a.medications,
+            branchName: branchNameLookup.get(a.branchId) || branchName || 'Main Branch',
+            doctorName: doctorNameLookup.get(a.doctorId) || 'Assigned Doctor',
+          };
+        })
+        .sort((a, b) => {
+          if (b.dateKey !== a.dateKey) return b.dateKey.localeCompare(a.dateKey);
+          return (b.hour ?? -1) - (a.hour ?? -1);
+        });
+    },
+    [allScopedWithCancelled, activeBranches, activeDoctors, branchName, modalRxByApptId]
+  );
+
+  useEffect(() => {
+    const pId = selectedPatientRecord?.patientId;
+    if (!pId || pId.startsWith('sample-')) {
+      setModalRxByApptId(new Map());
+      return;
+    }
+    let active = true;
+    enterpriseCLMSService
+      .fetchPatientMedicalProfile(pId, clinicId)
+      .then((profile) => {
+        if (!active || !profile?.success || !Array.isArray(profile.visits)) return;
+        const map = new Map<string, string[]>();
+        for (const v of profile.visits) {
+          if (!v?.appointment_id || !Array.isArray(v.prescriptions)) continue;
+          const meds = v.prescriptions.map((p) => {
+            const name = String(p.medicine_name || 'Prescribed Medicine').trim();
+            const qty = Number(p.dispensed_quantity) || 0;
+            const instr = [p.dosage, p.instructions].map((x) => String(x || '').trim()).filter(Boolean).join(' • ');
+            return `${name}${qty > 0 ? ` ×${qty}` : ''}${instr ? ` (${instr})` : ''}`;
+          });
+          if (meds.length > 0) map.set(String(v.appointment_id), meds);
+        }
+        setModalRxByApptId(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedPatientRecord, clinicId]);
+
+  const selectedPatientHistory = useMemo(() => {
+    if (!selectedPatientRecord) return [];
+    return getPatientHistoryForRecord(selectedPatientRecord);
+  }, [selectedPatientRecord, getPatientHistoryForRecord]);
+
+  const exportConsultationsToExcel = async (
+    rowsToExport: Array<NormalizedAppointment & { branchName: string; doctorName: string }>,
+    sheetName: string,
+    fileName: string
+  ) => {
+    if (rowsToExport.length === 0 || isExportingExcel) return;
+    setIsExportingExcel(true);
+    try {
+      const XLSX = await import('xlsx');
+      const exportRows = rowsToExport.map((r, idx) => ({
+        '#': idx + 1,
+        Date: r.dateKey,
+        Time: r.hour !== null ? `${String(r.hour).padStart(2, '0')}:00` : '—',
+        'Patient Name': r.patientName || 'Walk-in Patient',
+        Phone: r.phone || '—',
+        Age: r.patientAge ?? '—',
+        Gender: r.patientGender || '—',
+        Branch: r.branchName,
+        Doctor: r.doctorName,
+        Channel: r.channel === 'whatsapp' ? 'WhatsApp' : 'Walk-in',
+        Status: r.isNoShow && !r.isCancelled ? 'No-Show' : r.status,
+        'Duration (mins)': r.durationMins ?? '—',
+        Diagnosis: r.diagnosis || '—',
+        'Clinical Notes': r.clinicalNotes || '—',
+        'Prescribed Medicines': (r.medications || []).length > 0 ? (r.medications || []).join(', ') : '—',
+        'Next Visit': r.nextVisitDate || '—',
+        'Cancellation Reason': r.cancellationReason || '—',
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      XLSX.writeFile(wb, fileName);
+    } catch (err) {
+      console.error('Excel export failed:', err);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
+  const handleExportPatientExcel = async () => {
+    await exportConsultationsToExcel(
+      patientRecordsData.rows,
+      'Patient Consultations',
+      `patient-consultations-${todayIST}.xlsx`
+    );
+  };
+
+  const handleExportSinglePatientExcel = async (record: NormalizedAppointment) => {
+    const history = getPatientHistoryForRecord(record);
+    const safeName = (record.patientName || 'patient').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    await exportConsultationsToExcel(
+      history,
+      'Patient History',
+      `${safeName}-history-${todayIST}.xlsx`
+    );
+  };
+
+  const handleExportPatientPdf = () => {
+    if (patientRecordsData.rows.length === 0 || typeof window === 'undefined') return;
+    const printWin = window.open('', '_blank', 'width=1120,height=780');
+    if (!printWin) return;
+
+    const escapeHtml = (val: string) =>
+      val
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const rowsHtml = patientRecordsData.rows
+      .map((r, idx) => {
+        const statusLabel = r.isNoShow && !r.isCancelled ? 'No-Show' : r.status;
+        const medsText = (r.medications || []).length > 0 ? (r.medications || []).join(', ') : '—';
+        const ageGender = [r.patientAge ? `${r.patientAge}y` : '', r.patientGender || ''].filter(Boolean).join(' / ') || '—';
+        return `<tr>
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(r.dateKey)}${r.hour !== null ? ` ${String(r.hour).padStart(2, '0')}:00` : ''}</td>
+          <td><strong>${escapeHtml(r.patientName || 'Walk-in Patient')}</strong><br/><span class="sub">${escapeHtml(r.phone || '—')} • ${escapeHtml(ageGender)}</span></td>
+          <td>${escapeHtml(r.doctorName)}<br/><span class="sub">${escapeHtml(r.branchName)}</span></td>
+          <td>${escapeHtml(r.channel === 'whatsapp' ? 'WhatsApp' : 'Walk-in')}</td>
+          <td>${escapeHtml(statusLabel)}</td>
+          <td>${escapeHtml(r.diagnosis || '—')}${r.clinicalNotes ? `<br/><span class="sub">${escapeHtml(r.clinicalNotes.slice(0, 90))}</span>` : ''}</td>
+          <td>${escapeHtml(medsText)}</td>
+        </tr>`;
+      })
+      .join('');
+
+    const rangeText =
+      patientFromDate || patientToDate
+        ? `${patientFromDate || 'Start'} to ${patientToDate || 'Today'}`
+        : periodSubtitle;
+
+    printWin.document.write(`<!doctype html>
+      <html>
+        <head>
+          <title>Patient & Consultation Report (${escapeHtml(todayIST)})</title>
+          <style>
+            @page { size: landscape; margin: 12mm; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #16191E; margin: 0; padding: 16px; }
+            .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #E2E8F0; padding-bottom: 10px; margin-bottom: 14px; }
+            .hdr h1 { margin: 0; font-size: 18px; }
+            .hdr p { margin: 4px 0 0; font-size: 11px; color: #64748B; }
+            .meta { text-align: right; font-size: 11px; color: #475569; }
+            table { width: 100%; border-collapse: collapse; font-size: 11px; }
+            th { background: #F8FAFC; color: #475569; text-align: left; padding: 7px 8px; border-bottom: 1px solid #CBD5E1; font-size: 10px; text-transform: uppercase; }
+            td { padding: 7px 8px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
+            .sub { color: #64748B; font-size: 10px; }
+          </style>
+        </head>
+        <body>
+          <div class="hdr">
+            <div>
+              <h1>Patient & Consultation Report</h1>
+              <p>Clinic: ${escapeHtml(branchName || 'All Branches')} • Period: ${escapeHtml(rangeText)}${patientSearch ? ` • Search: "${escapeHtml(patientSearch)}"` : ''}</p>
+            </div>
+            <div class="meta">
+              <div>Generated: ${escapeHtml(todayIST)}</div>
+              <div>Patients: ${patientRecordsData.uniquePatients} • Consultations: ${patientRecordsData.totalConsultations}</div>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Date</th>
+                <th>Patient</th>
+                <th>Doctor & Branch</th>
+                <th>Channel</th>
+                <th>Status</th>
+                <th>Diagnosis & Notes</th>
+                <th>Medicines</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          <script>window.onload = function() { window.print(); };</script>
+        </body>
+      </html>`);
+    printWin.document.close();
+  };
+
+  const handlePrintSinglePatient = (record: NormalizedAppointment) => {
+    if (typeof window === 'undefined') return;
+    const history = getPatientHistoryForRecord(record);
+    const printWin = window.open('', '_blank', 'width=960,height=780');
+    if (!printWin) return;
+
+    const escapeHtml = (val: string) =>
+      val
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const completedVisits = history.filter((v) => v.isCompleted).length;
+    const cancelledVisits = history.filter((v) => v.isCancelled).length;
+    const ageGender =
+      [record.patientAge ? `${record.patientAge} yrs` : '', record.patientGender || ''].filter(Boolean).join(' • ') ||
+      '—';
+
+    const visitsHtml = history
+      .map((v, idx) => {
+        const statusLabel = v.isNoShow && !v.isCancelled ? 'No-Show' : v.status;
+        const medsText = (v.medications || []).length > 0 ? (v.medications || []).join(', ') : '—';
+        return `<tr>
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(v.dateKey)}${v.hour !== null ? `<br/><span class="sub">${String(v.hour).padStart(2, '0')}:00</span>` : ''}</td>
+          <td><strong>${escapeHtml(v.doctorName)}</strong><br/><span class="sub">${escapeHtml(v.branchName)}</span></td>
+          <td>${escapeHtml(v.channel === 'whatsapp' ? 'WhatsApp' : 'Walk-in')}<br/><span class="sub">${escapeHtml(statusLabel)}</span></td>
+          <td>${escapeHtml(v.diagnosis || '—')}${v.clinicalNotes ? `<br/><span class="sub">${escapeHtml(v.clinicalNotes)}</span>` : ''}${v.nextVisitDate ? `<br/><span class="sub" style="color:#2563EB">Next Visit: ${escapeHtml(v.nextVisitDate)}</span>` : ''}${v.cancellationReason ? `<br/><span class="sub" style="color:#E11D48">Cancelled: ${escapeHtml(v.cancellationReason)}</span>` : ''}</td>
+          <td>${escapeHtml(medsText)}</td>
+        </tr>`;
+      })
+      .join('');
+
+    printWin.document.write(`<!doctype html>
+      <html>
+        <head>
+          <title>${escapeHtml(record.patientName || 'Patient')} - Overall Consultation Summary</title>
+          <style>
+            @page { size: portrait; margin: 14mm; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #16191E; margin: 0; padding: 16px; }
+            .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #E2E8F0; padding-bottom: 10px; margin-bottom: 14px; }
+            .hdr h1 { margin: 0; font-size: 18px; }
+            .hdr p { margin: 4px 0 0; font-size: 11px; color: #64748B; }
+            .card { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 12px; }
+            .card strong { display: block; font-size: 14px; margin-bottom: 3px; }
+            .stats { display: flex; gap: 18px; font-size: 11px; color: #475569; align-items: center; }
+            .stats span strong { font-size: 14px; color: #16191E; }
+            table { width: 100%; border-collapse: collapse; font-size: 11px; }
+            th { background: #F8FAFC; color: #475569; text-align: left; padding: 7px 8px; border-bottom: 1px solid #CBD5E1; font-size: 10px; text-transform: uppercase; }
+            td { padding: 7px 8px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
+            .sub { color: #64748B; font-size: 10px; }
+          </style>
+        </head>
+        <body>
+          <div class="hdr">
+            <div>
+              <h1>Patient Overall Consultation Summary</h1>
+              <p>Clinic: ${escapeHtml(branchName || 'All Branches')}</p>
+            </div>
+            <div style="font-size:11px;color:#475569;">Generated: ${escapeHtml(todayIST)}</div>
+          </div>
+          <div class="card">
+            <div>
+              <strong>${escapeHtml(record.patientName || 'Walk-in Patient')}</strong>
+              <span class="sub">Phone: ${escapeHtml(record.phone || '—')} • ${escapeHtml(ageGender)}</span>
+            </div>
+            <div class="stats">
+              <span><strong>${history.length}</strong>Total Visits</span>
+              <span><strong>${completedVisits}</strong>Completed</span>
+              <span><strong>${cancelledVisits}</strong>Cancelled</span>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Date</th>
+                <th>Doctor & Branch</th>
+                <th>Channel & Status</th>
+                <th>Diagnosis & Notes</th>
+                <th>Prescribed Medicines</th>
+              </tr>
+            </thead>
+            <tbody>${visitsHtml}</tbody>
+          </table>
+          <script>window.onload = function() { window.print(); };</script>
+        </body>
+      </html>`);
+    printWin.document.close();
+  };
+
   const branchChartData: ChartConfiguration<'bar'>['data'] = useMemo(
     () => ({
       labels: branchComparisonRows.map((b) => b.name),
@@ -2335,11 +3312,11 @@ export function AnalyticsView({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="min-w-0">
             <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-              Practice Insights • {periodSubtitle}
+              Clinic Analytics • {periodSubtitle}
             </span>
             <div className="mt-1.5 flex items-center gap-2.5 flex-wrap">
               <h2 className="text-base sm:text-lg font-semibold text-[#16191E]">
-                Clinic Analytics &amp; Operations
+                Clinic Performance &amp; Operations
               </h2>
               {branchName && (
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-[#2563EB] border border-blue-200/70">
@@ -2358,7 +3335,7 @@ export function AnalyticsView({
               ) : null}
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Footfall channels, case mix &amp; pharmacy valuation, queue reliability, and physician performance.
+              Understand clinic activity, patient flow &amp; operational efficiency.
             </p>
           </div>
 
@@ -2381,10 +3358,10 @@ export function AnalyticsView({
           )}
         </div>
 
-        <div className="pt-5 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1 bg-slate-50 border border-[#ECEEF2] rounded-full p-1">
+        <div className="pt-5 border-t border-slate-100 flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
+          <div className="flex items-center gap-1 bg-slate-50 border border-[#ECEEF2] rounded-full p-1 overflow-x-auto w-fit max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {[
-              { id: 'footfall' as const, label: 'Patient Footfall' },
+              { id: 'footfall' as const, label: 'Patient Visits' },
               { id: 'clinical' as const, label: 'Case Mix & Pharmacy' },
               { id: 'queue' as const, label: 'Queue & Bookings' },
               { id: 'doctors' as const, label: 'Doctors' },
@@ -2396,7 +3373,7 @@ export function AnalyticsView({
                   type="button"
                   aria-pressed={isActive}
                   onClick={() => setActiveTab(tabItem.id)}
-                  className={`relative px-4 py-1.5 text-xs font-medium rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`relative px-3.5 py-1.5 text-xs font-medium rounded-full transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 ${
                     isActive ? 'text-white' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -2413,9 +3390,9 @@ export function AnalyticsView({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-3.5 py-1.5 text-xs text-slate-600">
-              <Building2 className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 flex-shrink-0">
+            <label className="flex items-center gap-1 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-2.5 py-1 text-[11px] text-slate-600">
+              <Building2 className="w-3 h-3 text-slate-400 flex-shrink-0" />
               <select
                 aria-label="Filter by branch"
                 value={selectedBranchId}
@@ -2423,7 +3400,7 @@ export function AnalyticsView({
                   setSelectedBranchId(e.target.value);
                   resetDoctorPages();
                 }}
-                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-1"
+                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-0.5 max-w-[120px] truncate"
               >
                 <option value="">All Branches</option>
                 {activeBranches.map((b) => (
@@ -2434,8 +3411,8 @@ export function AnalyticsView({
               </select>
             </label>
 
-            <label className="flex items-center gap-1.5 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-3.5 py-1.5 text-xs text-slate-600">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+            <label className="flex items-center gap-1 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-2.5 py-1 text-[11px] text-slate-600">
+              <Calendar className="w-3 h-3 text-slate-400 flex-shrink-0" />
               <select
                 aria-label="Filter by period"
                 value={String(selectedPeriod)}
@@ -2443,7 +3420,7 @@ export function AnalyticsView({
                   setSelectedPeriod(Number(e.target.value) as PeriodDays);
                   resetDoctorPages();
                 }}
-                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-1"
+                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-0.5 max-w-[110px]"
               >
                 {PERIOD_OPTIONS.map((p) => (
                   <option key={p.id} value={String(p.id)}>
@@ -2453,8 +3430,8 @@ export function AnalyticsView({
               </select>
             </label>
 
-            <label className="flex items-center gap-1.5 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-3.5 py-1.5 text-xs text-slate-600">
-              <Stethoscope className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+            <label className="flex items-center gap-1 bg-slate-50/80 border border-[#ECEEF2] rounded-full px-2.5 py-1 text-[11px] text-slate-600">
+              <Stethoscope className="w-3 h-3 text-slate-400 flex-shrink-0" />
               <select
                 aria-label="Filter by doctor"
                 value={selectedDoctorId}
@@ -2464,7 +3441,7 @@ export function AnalyticsView({
                   setOverviewDoctorId(nextDocId);
                   resetDoctorPages();
                 }}
-                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-1 max-w-[140px]"
+                className="bg-transparent font-medium text-slate-700 focus:outline-hidden cursor-pointer pr-0.5 max-w-[120px] truncate"
               >
                 <option value="">All Doctors</option>
                 {activeDoctors.map((d) => (
@@ -2561,7 +3538,7 @@ export function AnalyticsView({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 pr-3">
                   <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                    WhatsApp Share
+                    WhatsApp Booking
                   </span>
                   <span className="text-xl sm:text-2xl font-semibold text-emerald-700 tabular-nums block">
                     {kpiMetrics.whatsappSharePct}%
@@ -2677,7 +3654,7 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Channel Mix
+                    Booking Sources
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
                     How Patients Booked (Walk-in vs. WhatsApp)
@@ -2752,7 +3729,7 @@ export function AnalyticsView({
                   </span>
                   <div className="mt-1 flex items-center gap-2 flex-wrap">
                     <h3 className="text-base font-semibold text-[#16191E]">
-                      Patients Each Month &amp; Intake Growth
+                      Monthly Patient Intake Growth
                     </h3>
                     {kpiMetrics.latestMomGrowth !== null && (
                       <span
@@ -2773,7 +3750,7 @@ export function AnalyticsView({
                     )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Monthly patient footfall trajectory across the last 6 months.
+                    Monthly patient visit trends over the past 6 months.
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
@@ -2800,13 +3777,13 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Monthly Breakdown
+                    Monthly Patient Summary
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                    Monthly Intake Breakdown
+                    Monthly Patient Trends
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Channel counts &amp; month-over-month growth.
+                    Walk-in and WhatsApp patient visits with monthly growth trends.
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-600 flex-shrink-0">
@@ -2814,157 +3791,659 @@ export function AnalyticsView({
                 </div>
               </div>
 
-              <ul className="divide-y divide-slate-200/80 border-y border-slate-200/80 flex-1">
-                {monthlyBuckets.map((m, idx) => (
-                  <li
-                    key={m.monthKey}
-                    className="py-3.5 grid grid-cols-[1.75rem_1fr_auto] gap-3 items-center text-xs"
-                  >
-                    <span className="text-[11px] font-medium text-slate-400 tabular-nums">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <div className="min-w-0">
-                      <span className="font-medium text-[#16191E] block">{m.fullLabel}</span>
-                      <span className="text-[11px] text-slate-500">
-                        <span className="text-[#2563EB] font-medium">{m.walkin}</span> walk-in •{' '}
-                        <span className="text-emerald-600 font-medium">{m.whatsapp}</span> WhatsApp
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[#16191E] tabular-nums">
-                        {m.total}
-                      </span>
-                      {m.momGrowthPct === null ? (
-                        <span className="text-[11px] text-slate-400 w-12 text-right">—</span>
-                      ) : (
-                        <span
-                          className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums ${
-                            m.momGrowthPct >= 0
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-rose-50 text-rose-700'
-                          }`}
-                        >
-                          {m.momGrowthPct >= 0 ? '+' : ''}
-                          {m.momGrowthPct}%
-                        </span>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <div className="overflow-x-auto border-y border-slate-200/80 flex-1">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                      <th className="py-2.5 pr-2 w-8">#</th>
+                      <th className="py-2.5 px-2">Month</th>
+                      <th className="py-2.5 px-2 text-right">Total</th>
+                      <th className="py-2.5 pl-2 text-right">Growth</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {monthlyBuckets.map((m, idx) => (
+                      <tr key={m.monthKey} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 pr-2 text-[11px] font-medium text-slate-400 tabular-nums align-middle">
+                          {String(idx + 1).padStart(2, '0')}
+                        </td>
+                        <td className="py-3 px-2 min-w-0">
+                          <span className="font-medium text-[#16191E] block">{m.fullLabel}</span>
+                          <span className="text-[11px] text-slate-500">
+                            <span className="text-[#2563EB] font-medium">{m.walkin}</span> walk-in •{' '}
+                            <span className="text-emerald-600 font-medium">{m.whatsapp}</span> WhatsApp
+                          </span>
+                        </td>
+                        <td className="py-3 px-2 text-right font-semibold text-[#16191E] tabular-nums whitespace-nowrap">
+                          {m.total}
+                        </td>
+                        <td className="py-3 pl-2 text-right whitespace-nowrap">
+                          {m.momGrowthPct === null ? (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums ${
+                                m.momGrowthPct >= 0
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {m.momGrowthPct >= 0 ? '+' : ''}
+                              {m.momGrowthPct}%
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-6 sm:p-7 border border-[#ECEEF2] shadow-2xs space-y-5">
+            <div>
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
+                Patient Records • {patientRecordsData.uniquePatients} Patients • {patientRecordsData.totalConsultations} Visits
+              </span>
+              <h3 className="mt-1 text-base font-semibold text-[#16191E]">
+                Patient &amp; Consultation Records
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Search patient visits and export reports.
+              </p>
+            </div>
+
+            <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+              <div className="flex-1 min-w-0 relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={patientSearch}
+                  onChange={(e) => {
+                    setPatientSearch(e.target.value);
+                    setPatientRecordsPage(1);
+                  }}
+                  placeholder="Search patient, phone, diagnosis, notes, medicine..."
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 text-[#16191E] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                />
+              </div>
+
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-shrink-0">
+                <input
+                  type="date"
+                  value={patientFromDate}
+                  onChange={(e) => {
+                    setPatientFromDate(e.target.value);
+                    setPatientRecordsPage(1);
+                  }}
+                  aria-label="From date"
+                  className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 text-[#16191E] focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                />
+                <input
+                  type="date"
+                  value={patientToDate}
+                  onChange={(e) => {
+                    setPatientToDate(e.target.value);
+                    setPatientRecordsPage(1);
+                  }}
+                  aria-label="To date"
+                  className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 text-[#16191E] focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                />
+                {(patientSearch || patientFromDate || patientToDate) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPatientSearch('');
+                      setPatientFromDate('');
+                      setPatientToDate('');
+                      setPatientRecordsPage(1);
+                    }}
+                    title="Reset patient filters"
+                    aria-label="Reset patient filters"
+                    className="p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-50 flex-shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleExportPatientExcel()}
+                  disabled={patientRecordsData.rows.length === 0 || isExportingExcel}
+                  title="Download Excel"
+                  aria-label="Download Excel"
+                  className="p-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer flex-shrink-0"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportPatientPdf}
+                  disabled={patientRecordsData.rows.length === 0}
+                  title="Download PDF"
+                  aria-label="Download PDF"
+                  className="p-2 rounded-xl border border-blue-200 bg-blue-50 text-[#2563EB] hover:bg-blue-100/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer flex-shrink-0"
+                >
+                  <FileText className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportPatientPdf}
+                  disabled={patientRecordsData.rows.length === 0}
+                  title="Print All"
+                  aria-label="Print All"
+                  className="p-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#2563EB] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer flex-shrink-0"
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {patientRecordsData.rows.length === 0 ? (
+              <div className="py-12 text-center bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                <Search className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                <p className="text-xs font-medium text-slate-600">No patient or consultation records match your filters.</p>
+                <p className="text-[11px] text-slate-400 mt-1">Try adjusting the search text, date range, status, or branch filter.</p>
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto border-y border-slate-200/80">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="py-2.5 pr-2 w-8">#</th>
+                        <th className="py-2.5 px-2">Date</th>
+                        <th className="py-2.5 px-2">Patient</th>
+                        <th className="py-2.5 px-2">Doctor &amp; Branch</th>
+                        <th className="py-2.5 pl-2 text-right">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {pagedPatientRecords.rows.map((r, idx) => (
+                          <tr key={r.id} className="hover:bg-slate-50/70 transition-colors align-top">
+                            <td className="py-3 pr-2 text-[11px] font-medium text-slate-400 tabular-nums">
+                              {String(pagedPatientRecords.startIndex + idx).padStart(2, '0')}
+                            </td>
+                            <td className="py-3 px-2 whitespace-nowrap tabular-nums">
+                              <span className="font-medium text-[#16191E] block">{r.dateKey}</span>
+                              <span className="text-[11px] text-slate-400">
+                                {r.hour !== null ? `${String(r.hour).padStart(2, '0')}:00` : '—'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-2 min-w-[160px]">
+                              <span className="font-medium text-[#16191E] block">
+                                {r.patientName || 'Walk-in Patient'}
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                {r.phone || 'No phone'}
+                                {r.patientAge ? ` • ${r.patientAge}y` : ''}
+                                {r.patientGender ? ` • ${r.patientGender}` : ''}
+                              </span>
+                            </td>
+                            <td className="py-3 px-2 min-w-[150px]">
+                              <span className="font-medium text-slate-700 block">{r.doctorName}</span>
+                              <span className="text-[11px] text-slate-400">{r.branchName}</span>
+                            </td>
+                            <td className="py-3 pl-2 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedPatientRecord(r)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-50 hover:text-[#2563EB] transition-colors cursor-pointer"
+                              >
+                                <Eye className="w-3 h-3" />
+                                <span>View</span>
+                              </button>
+                            </td>
+                          </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <DoctorTablePagination
+                  currentPage={pagedPatientRecords.currentPage}
+                  totalPages={pagedPatientRecords.totalPages}
+                  totalItems={patientRecordsData.rows.length}
+                  startIndex={pagedPatientRecords.startIndex}
+                  endIndex={pagedPatientRecords.endIndex}
+                  itemName="records"
+                  onPageChange={setPatientRecordsPage}
+                />
+              </>
+            )}
           </div>
         </>
       )}
 
       {activeTab === 'clinical' && (
         <>
-          <motion.div
-            variants={staggerContainer}
-            initial="hidden"
-            animate="visible"
-            className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5"
-          >
-            <motion.div
-              variants={fadeScale}
-              className="bg-white rounded-2xl p-5 sm:p-6 border border-[#ECEEF2] shadow-2xs flex items-center justify-between min-w-0"
-            >
-              <div className="min-w-0 pr-3">
-                <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  Pharmacy Revenue
+          <div className="bg-white rounded-2xl p-6 sm:p-7 border border-[#ECEEF2] shadow-2xs space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
+                  Pharmacy Stock &amp; Inventory • {periodSubtitle}
                 </span>
-                <div className="flex items-baseline gap-2">
-                  {clinicalAndPharmacy.totalRevenue !== null ? (
-                    <span className="text-xl sm:text-2xl font-semibold text-[#16191E] tabular-nums">
-                      {formatINR(clinicalAndPharmacy.totalRevenue)}
-                    </span>
-                  ) : (
-                    <span className="text-xl font-semibold text-slate-400">N/A</span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-500 mt-1.5">
-                  {clinicalAndPharmacy.totalRevenue !== null
-                    ? `${periodSubtitle} dispensed value`
-                    : 'No priced dispensing logs found'}
+                <h3 className="mt-1 text-base font-semibold text-[#16191E]">
+                  Stock and Inventory Analytics
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Batch expiry tracking, stock movement, purchase spend, and reorder alerts.
                 </p>
               </div>
-              <div className="w-10 h-10 rounded-full border border-emerald-100 bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
-                <IndianRupee className="w-4 h-4 stroke-[1.9]" />
-              </div>
-            </motion.div>
 
-            <motion.div
-              variants={fadeScale}
-              className="bg-white rounded-2xl p-5 sm:p-6 border border-[#ECEEF2] shadow-2xs flex items-center justify-between min-w-0"
-            >
-              <div className="min-w-0 pr-3">
-                <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  Stock Value
-                </span>
-                <div className="flex items-baseline gap-2">
-                  {clinicalAndPharmacy.totalStockValue !== null ? (
-                    <span className="text-xl sm:text-2xl font-semibold text-[#16191E] tabular-nums">
-                      {formatINR(clinicalAndPharmacy.totalStockValue)}
+              <div className="flex items-center gap-1 bg-slate-50 border border-[#ECEEF2] rounded-full p-1 overflow-x-auto max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {(
+                  [
+                    { id: 'overview', label: 'Overview' },
+                    { id: 'expiry', label: 'Expiry' },
+                    { id: 'movement', label: 'Movement' },
+                    { id: 'purchases', label: 'Purchases' },
+                    { id: 'reorder', label: 'Reorder' },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setPharmacySubTab(sub.id)}
+                    className={`px-3.5 py-1.5 text-xs font-medium rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                      pharmacySubTab === sub.id
+                        ? 'bg-[#2563EB] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {pharmacySubTab === 'overview' && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="rounded-xl border border-[#ECEEF2] bg-slate-50/60 p-3.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400 block">Medicines</span>
+                    <span className="text-lg font-semibold text-[#16191E] tabular-nums mt-1 block">
+                      {inventoryAnalytics.rows.length}
                     </span>
-                  ) : (
-                    <span className="text-xl font-semibold text-slate-400">N/A</span>
-                  )}
+                  </div>
+                  <div className="rounded-xl border border-[#ECEEF2] bg-slate-50/60 p-3.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400 block">Stock Value (Cost)</span>
+                    <span className="text-lg font-semibold text-[#16191E] tabular-nums mt-1 block">
+                      {formatINR(inventoryAnalytics.cost)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-[#ECEEF2] bg-slate-50/60 p-3.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400 block">Retail Value</span>
+                    <span className="text-lg font-semibold text-emerald-700 tabular-nums mt-1 block">
+                      {formatINR(inventoryAnalytics.retail)}
+                    </span>
+                    <span className="text-[10px] text-slate-500">Margin {formatINR(inventoryAnalytics.retail - inventoryAnalytics.cost)}</span>
+                  </div>
+                  <div className="rounded-xl border border-rose-200/70 bg-rose-50/50 p-3.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-rose-700 block">Out of Stock</span>
+                    <span className="text-lg font-semibold text-rose-700 tabular-nums mt-1 block">
+                      {inventoryAnalytics.outRows.length}
+                    </span>
+                  </div>
                 </div>
-                <p className="text-xs text-slate-500 mt-1.5">
-                  {clinicalAndPharmacy.totalStockValue !== null
-                    ? 'At purchase / unit valuation today'
-                    : 'No stock valuation prices recorded'}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 text-[#2563EB] flex items-center justify-center flex-shrink-0">
-                <Boxes className="w-4 h-4 stroke-[1.9]" />
-              </div>
-            </motion.div>
 
-            <motion.div
-              variants={fadeScale}
-              className="bg-white rounded-2xl p-5 sm:p-6 border border-[#ECEEF2] shadow-2xs flex items-center justify-between min-w-0"
-            >
-              <div className="min-w-0 pr-3">
-                <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  Stock Turnover
-                </span>
-                <div className="flex items-baseline gap-2">
-                  {clinicalAndPharmacy.stockTurnover !== null ? (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <div className="lg:col-span-5 rounded-xl border border-[#ECEEF2] p-4 space-y-3">
+                    <h4 className="text-xs font-semibold text-[#16191E]">Stock Value by Category</h4>
+                    <div className="relative w-full h-[220px]">
+                      {inventoryAnalytics.cats.length > 0 ? (
+                        <ChartCanvas type="doughnut" data={invCategoryChartData} options={caseMixDoughnutOptions} />
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-xs text-slate-400 bg-slate-50/60 rounded-lg border border-dashed border-slate-200">
+                          No category stock value data
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="lg:col-span-7 rounded-xl border border-[#ECEEF2] p-4 space-y-3">
+                    <h4 className="text-xs font-semibold text-[#16191E]">Top 10 Medicines Issued (Units)</h4>
+                    <div className="relative w-full h-[220px]">
+                      {inventoryAnalytics.top.length > 0 ? (
+                        <ChartCanvas type="bar" data={invTopDispensedChartData} options={horizontalBarOptions} showValues={true} />
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-xs text-slate-400 bg-slate-50/60 rounded-lg border border-dashed border-slate-200">
+                          No dispensing movements in this period
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <h4 className="text-xs font-semibold text-[#16191E]">
+                      Slow or Dead Stock (no dispensing in {selectedPeriod} days)
+                    </h4>
+                    <InventoryExportActions
+                      title="Slow or Dead Stock"
+                      subtitle={`No dispensing in ${selectedPeriod} days • ${periodSubtitle}`}
+                      filePrefix="dead-stock"
+                      sheetName="Slow or Dead Stock"
+                      rows={inventoryAnalytics.dead.map((r, i) => ({
+                        '#': i + 1,
+                        Medicine: r.name,
+                        Category: r.category,
+                        'In Stock': r.qty,
+                      }))}
+                      todayIST={todayIST}
+                    />
+                  </div>
+                  {inventoryAnalytics.dead.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-5 text-center border-y border-slate-200/80">
+                      Every stocked item moved in this period.
+                    </p>
+                  ) : (
                     <>
-                      <span className="text-xl sm:text-2xl font-semibold text-[#16191E] tabular-nums">
-                        {clinicalAndPharmacy.stockTurnover.toFixed(1)}×
-                      </span>
-                      <span className="text-xs text-slate-400">per year</span>
+                      <div className="overflow-x-auto border-y border-slate-200/80">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                              <th className="py-2 pr-3">Medicine</th>
+                              <th className="py-2 px-3">Category</th>
+                              <th className="py-2 pl-3 text-right">In Stock</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {pagedDeadStock.rows.map((r) => (
+                              <tr key={r.id} className="hover:bg-slate-50/70">
+                                <td className="py-2.5 pr-3 font-medium text-[#16191E]">{r.name}</td>
+                                <td className="py-2.5 px-3 text-slate-500">{r.category}</td>
+                                <td className="py-2.5 pl-3 text-right font-semibold tabular-nums">{r.qty}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <DoctorTablePagination
+                        currentPage={pagedDeadStock.currentPage}
+                        totalPages={pagedDeadStock.totalPages}
+                        totalItems={inventoryAnalytics.dead.length}
+                        startIndex={pagedDeadStock.startIndex}
+                        endIndex={pagedDeadStock.endIndex}
+                        itemName="items"
+                        onPageChange={setDeadStockPage}
+                      />
                     </>
-                  ) : (
-                    <span className="text-xl font-semibold text-slate-400">N/A</span>
                   )}
                 </div>
-                <p className="text-xs text-slate-500 mt-1.5">
-                  {clinicalAndPharmacy.stockTurnover !== null
-                    ? 'At current dispensing rate'
-                    : 'Requires dispensing & stock cost data'}
-                </p>
               </div>
-              <div className="w-10 h-10 rounded-full border border-amber-100 bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
-                <RefreshCw className="w-4 h-4 stroke-[1.9]" />
+            )}
+
+            {pharmacySubTab === 'expiry' && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="rounded-xl border border-rose-200/70 bg-rose-50/50 p-3.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-rose-700 block">Expired, still on shelf</span>
+                    <span className="text-lg font-semibold text-rose-700 tabular-nums mt-1 block">
+                      {formatINR(inventoryAnalytics.exp.expired)}
+                    </span>
+                    <span className="text-[10px] text-rose-600">{inventoryAnalytics.exp.expiredN} batches</span>
+                  </div>
+                  <div className="rounded-xl border border-amber-200/70 bg-amber-50/50 p-3.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-amber-700 block">Expiring in 30 days</span>
+                    <span className="text-lg font-semibold text-amber-700 tabular-nums mt-1 block">
+                      {formatINR(inventoryAnalytics.exp.d30)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-[#ECEEF2] bg-slate-50/60 p-3.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400 block">Expiring in 60 days</span>
+                    <span className="text-lg font-semibold text-[#16191E] tabular-nums mt-1 block">
+                      {formatINR(inventoryAnalytics.exp.d60)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-[#ECEEF2] bg-slate-50/60 p-3.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400 block">Expiring in 90 days</span>
+                    <span className="text-lg font-semibold text-[#16191E] tabular-nums mt-1 block">
+                      {formatINR(inventoryAnalytics.exp.d90)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <h4 className="text-xs font-semibold text-[#16191E]">Batches to Clear First (earliest expiry first)</h4>
+                    <InventoryExportActions
+                      title="Expiring & Expired Batches"
+                      subtitle={`Earliest expiry first • ${periodSubtitle}`}
+                      filePrefix="expiry-batches"
+                      sheetName="Expiry Batches"
+                      rows={inventoryAnalytics.expiryList.map((r, i) => ({
+                        '#': i + 1,
+                        Medicine: r.medicine,
+                        Batch: r.batch,
+                        Expiry: r.expiry,
+                        Qty: r.qty,
+                        Value: formatINR(r.value),
+                        Status: r.status,
+                      }))}
+                      todayIST={todayIST}
+                    />
+                  </div>
+                  {inventoryAnalytics.expiryList.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-5 text-center border-y border-slate-200/80">
+                      No batches expiring within 90 days.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="overflow-x-auto border-y border-slate-200/80">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                              <th className="py-2 pr-3">Medicine</th>
+                              <th className="py-2 px-3">Batch</th>
+                              <th className="py-2 px-3">Expiry</th>
+                              <th className="py-2 px-3 text-right">Qty</th>
+                              <th className="py-2 px-3 text-right">Value</th>
+                              <th className="py-2 pl-3 text-right">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {pagedExpiryList.rows.map((r, i) => (
+                              <tr key={`${r.batch}-${i}`} className="hover:bg-slate-50/70">
+                                <td className="py-2.5 pr-3 font-medium text-[#16191E]">{r.medicine}</td>
+                                <td className="py-2.5 px-3 text-slate-500 tabular-nums">{r.batch}</td>
+                                <td className="py-2.5 px-3 text-slate-600 tabular-nums">{r.expiry}</td>
+                                <td className="py-2.5 px-3 text-right font-medium tabular-nums">{r.qty}</td>
+                                <td className="py-2.5 px-3 text-right font-semibold tabular-nums">{formatINR(r.value)}</td>
+                                <td className="py-2.5 pl-3 text-right">
+                                  <span
+                                    className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                                      r.status === 'Expired'
+                                        ? 'bg-rose-50 text-rose-700 border-rose-200/70'
+                                        : 'bg-amber-50 text-amber-700 border-amber-200/70'
+                                    }`}
+                                  >
+                                    {r.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <DoctorTablePagination
+                        currentPage={pagedExpiryList.currentPage}
+                        totalPages={pagedExpiryList.totalPages}
+                        totalItems={inventoryAnalytics.expiryList.length}
+                        startIndex={pagedExpiryList.startIndex}
+                        endIndex={pagedExpiryList.endIndex}
+                        itemName="batches"
+                        onPageChange={setExpiryPage}
+                      />
+                    </>
+                  )}
+                </div>
               </div>
-            </motion.div>
-          </motion.div>
+            )}
+
+            {pharmacySubTab === 'movement' && (
+              <div className="space-y-3">
+                <h4 className="text-xs font-semibold text-[#16191E]">Stock In vs Out</h4>
+                <div className="relative w-full h-[280px]">
+                  {inventoryAnalytics.flow.length > 0 ? (
+                    <ChartCanvas type="line" data={invMovementChartData} options={monthlyTrendChartOptions} />
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-xs text-slate-400 bg-slate-50/60 rounded-xl border border-dashed border-slate-200">
+                      No stock movement records in this period
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {pharmacySubTab === 'purchases' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-6 rounded-xl border border-[#ECEEF2] p-4 space-y-3">
+                  <h4 className="text-xs font-semibold text-[#16191E]">Purchase Spend by Month</h4>
+                  <div className="relative w-full h-[240px]">
+                    {inventoryAnalytics.spend.length > 0 ? (
+                      <ChartCanvas type="bar" data={invSpendChartData} options={branchChartOptions} showValues={true} />
+                    ) : (
+                      <div className="h-full flex items-center justify-center text-xs text-slate-400 bg-slate-50/60 rounded-lg border border-dashed border-slate-200">
+                        No purchase records in this period
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="lg:col-span-6 rounded-xl border border-[#ECEEF2] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-[#16191E]">Spend per Supplier</h4>
+                    <InventoryExportActions
+                      title="Spend per Supplier"
+                      subtitle={`Supplier purchase spend • ${periodSubtitle}`}
+                      filePrefix="suppliers-spend"
+                      sheetName="Supplier Spend"
+                      rows={inventoryAnalytics.suppliers.map((s, i) => ({
+                        '#': i + 1,
+                        Supplier: s.name,
+                        Spend: formatINR(s.amount),
+                      }))}
+                      todayIST={todayIST}
+                    />
+                  </div>
+                  {inventoryAnalytics.suppliers.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-8 text-center">No purchases in this period.</p>
+                  ) : (
+                    <>
+                      <div className="overflow-x-auto border-y border-slate-200/80">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                              <th className="py-2 pr-3">Supplier</th>
+                              <th className="py-2 pl-3 text-right">Spend</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {pagedSuppliers.rows.map((s) => (
+                              <tr key={s.name} className="hover:bg-slate-50/70">
+                                <td className="py-2.5 pr-3 font-medium text-[#16191E]">{s.name}</td>
+                                <td className="py-2.5 pl-3 text-right font-semibold tabular-nums">{formatINR(s.amount)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <DoctorTablePagination
+                        currentPage={pagedSuppliers.currentPage}
+                        totalPages={pagedSuppliers.totalPages}
+                        totalItems={inventoryAnalytics.suppliers.length}
+                        startIndex={pagedSuppliers.startIndex}
+                        endIndex={pagedSuppliers.endIndex}
+                        itemName="suppliers"
+                        onPageChange={setSupplierPage}
+                      />
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {pharmacySubTab === 'reorder' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <h4 className="text-xs font-semibold text-[#16191E]">Reorder List</h4>
+                  <InventoryExportActions
+                    title="Pharmacy Reorder List"
+                    subtitle={`Low stock & <=14 days remaining • ${periodSubtitle}`}
+                    filePrefix="reorder-list"
+                    sheetName="Reorder List"
+                    rows={inventoryAnalytics.reorder.map((r, i) => ({
+                      '#': i + 1,
+                      Medicine: r.name,
+                      'In Stock': r.qty,
+                      Minimum: r.min,
+                      'Days Left': r.daysLeft ?? 'n/a',
+                      'Suggested Order (30 days)': r.suggest,
+                    }))}
+                    todayIST={todayIST}
+                  />
+                </div>
+                {inventoryAnalytics.reorder.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-6 text-center border-y border-slate-200/80">
+                    Nothing needs reordering.
+                  </p>
+                ) : (
+                  <>
+                    <div className="overflow-x-auto border-y border-slate-200/80">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                            <th className="py-2 pr-3">Medicine</th>
+                            <th className="py-2 px-3 text-right">In Stock</th>
+                            <th className="py-2 px-3 text-right">Minimum</th>
+                            <th className="py-2 px-3 text-right">Days Left</th>
+                            <th className="py-2 pl-3 text-right">Suggested Order (30 days)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {pagedReorder.rows.map((r) => (
+                            <tr key={r.id} className="hover:bg-slate-50/70">
+                              <td className="py-2.5 pr-3 font-medium text-[#16191E]">{r.name}</td>
+                              <td className="py-2.5 px-3 text-right font-semibold tabular-nums">{r.qty}</td>
+                              <td className="py-2.5 px-3 text-right text-slate-600 tabular-nums">{r.min}</td>
+                              <td className="py-2.5 px-3 text-right text-amber-700 font-medium tabular-nums">
+                                {r.daysLeft ?? 'n/a'}
+                              </td>
+                              <td className="py-2.5 pl-3 text-right font-semibold text-[#2563EB] tabular-nums">
+                                {r.suggest}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <DoctorTablePagination
+                      currentPage={pagedReorder.currentPage}
+                      totalPages={pagedReorder.totalPages}
+                      totalItems={inventoryAnalytics.reorder.length}
+                      startIndex={pagedReorder.startIndex}
+                      endIndex={pagedReorder.endIndex}
+                      itemName="items"
+                      onPageChange={setReorderPage}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
             <div className="lg:col-span-6 bg-white rounded-2xl p-6 sm:p-7 border border-[#ECEEF2] shadow-2xs flex flex-col justify-between min-w-0">
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Case Mix
+                    Patient Case Overview
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                    Common Illnesses (Diagnosis Case Mix)
+                    Common Illnesses (Diagnosis Overview)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Clinical presentation breakdown ({periodSubtitle}).
+                    Clinical Case Overview ({periodSubtitle}).
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
@@ -3008,13 +4487,13 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Dispensation Leaders
+                    Leading Medicines
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
                     Most Sold Medicines (Units)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Fast-moving formulations dispensed ({periodSubtitle}).
+                    Fast-Moving Medicines ({periodSubtitle}).
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
@@ -3037,56 +4516,6 @@ export function AnalyticsView({
               </div>
             </div>
           </div>
-
-          <div className="bg-white rounded-2xl p-6 sm:p-7 border border-[#ECEEF2] shadow-2xs space-y-5">
-            <div className="flex items-end justify-between gap-3 flex-wrap">
-              <div>
-                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                  Valuation Summary • {periodSubtitle}
-                </span>
-                <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                  Pharmacy Sales &amp; Stock Valuation
-                </h3>
-              </div>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-600">
-                Top {Math.min(15, clinicalAndPharmacy.molecules.length)} items
-              </span>
-            </div>
-
-            {clinicalAndPharmacy.molecules.length === 0 ? (
-              <p className="py-8 border-y border-slate-200/80 text-center text-xs text-slate-400">
-                No pharmacy sales or inventory valuation records found.
-              </p>
-            ) : (
-              <ul className="divide-y divide-slate-200/80 border-y border-slate-200/80">
-                {clinicalAndPharmacy.molecules.slice(0, 15).map((m, idx) => (
-                  <li
-                    key={m.name}
-                    className="py-4 grid grid-cols-1 sm:grid-cols-[2rem_1.4fr_1fr_auto] gap-3 sm:gap-5 items-center text-xs"
-                  >
-                    <span className="text-xs font-medium text-slate-400 tabular-nums">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <span className="text-sm font-medium text-[#16191E] truncate">{m.name}</span>
-                    <div className="flex flex-wrap items-center gap-3 text-slate-500">
-                      <span>
-                        Sold: <strong className="font-medium text-slate-800 tabular-nums">{m.unitsSold.toLocaleString('en-IN')} units</strong>
-                      </span>
-                      <span className="text-slate-300">•</span>
-                      <span>
-                        Revenue: <strong className="font-medium text-emerald-700 tabular-nums">{m.hasRevenue ? formatINR(m.revenue) : '—'}</strong>
-                      </span>
-                    </div>
-                    <div className="flex items-center sm:justify-end">
-                      <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-0.5 text-[11px] font-medium text-slate-700 tabular-nums">
-                        Stock Value: {m.hasStockValue ? formatINR(m.stockValue) : '—'}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
         </>
       )}
 
@@ -3104,7 +4533,7 @@ export function AnalyticsView({
             >
               <div className="min-w-0 pr-3">
                 <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  No-Show Rate
+                  Missed Appointments
                 </span>
                 <span className="text-xl sm:text-2xl font-semibold text-[#16191E] tabular-nums block">
                   {queueMetrics.noShowRate.toFixed(1)}%
@@ -3124,7 +4553,7 @@ export function AnalyticsView({
             >
               <div className="min-w-0 pr-3">
                 <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  Cancellation Rate
+                  Cancelled Appointments
                 </span>
                 <span className="text-xl sm:text-2xl font-semibold text-rose-600 tabular-nums block">
                   {queueMetrics.cancelRate.toFixed(1)}%
@@ -3144,7 +4573,7 @@ export function AnalyticsView({
             >
               <div className="min-w-0 pr-3">
                 <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block mb-1">
-                  Late Arrivals
+                  Late Patients
                 </span>
                 <span className="text-xl sm:text-2xl font-semibold text-[#16191E] tabular-nums block">
                   {queueMetrics.lateRate.toFixed(1)}%
@@ -3236,13 +4665,13 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3 mb-5">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Cancellation Insights
+                    Cancellations
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                    Why Bookings Were Cancelled
+                    Cancellation Reasons
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Logged cancellation reasons ({periodSubtitle}).
+                    Reasons logged for cancelled bookings ({periodSubtitle}).
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-rose-100 bg-rose-50 flex items-center justify-center text-rose-600 flex-shrink-0">
@@ -3312,13 +4741,13 @@ export function AnalyticsView({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                    Link Funnel
+                    WhatsApp Bookings
                   </span>
                   <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                    WhatsApp Links That Became Bookings
+                    WhatsApp Booking Conversion
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Booking link conversion ({periodSubtitle}).
+                    Links sent vs. completed bookings ({periodSubtitle}).
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-full border border-emerald-100 bg-emerald-50 flex items-center justify-center text-emerald-600 flex-shrink-0">
@@ -3365,13 +4794,13 @@ export function AnalyticsView({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
-                  Quota Utilization • {periodSubtitle}
+                  Doctor Capacity • {periodSubtitle}
                 </span>
                 <h3 className="mt-1 text-base font-semibold text-[#16191E]">
-                  How Full Each Doctor&apos;s Day Is (%, All Branches)
+                  Doctor Daily Quota Usage
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Daily appointment bookings vs. configured physician daily quota.
+                  Daily bookings compared to each doctor&apos;s daily limit.
                 </p>
               </div>
               <div className="w-10 h-10 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
@@ -3388,33 +4817,42 @@ export function AnalyticsView({
                 <div className="relative w-full h-[230px]">
                   <ChartCanvas type="bar" data={doctorQuotaChartData} options={branchChartOptions} showValues={true} />
                 </div>
-                <ul className="divide-y divide-slate-200/80 border-y border-slate-200/80">
-                  {pagedDoctorQuota.rows.map((q, idx) => (
-                    <li
-                      key={q.id}
-                      className="py-4 grid grid-cols-1 sm:grid-cols-[2rem_1.3fr_1fr_auto] gap-3 sm:gap-5 items-center text-xs"
-                    >
-                      <span className="text-xs font-medium text-slate-400 tabular-nums">
-                        {String(pagedDoctorQuota.startIndex + idx).padStart(2, '0')}
-                      </span>
-                      <span className="text-sm font-medium text-[#16191E] truncate">{q.name}</span>
-                      <div className="flex flex-wrap items-center gap-3 text-slate-500">
-                        <span>
-                          Daily Quota: <strong className="font-medium text-slate-800 tabular-nums">{q.dailyQuota}</strong>
-                        </span>
-                        <span className="text-slate-300">•</span>
-                        <span>
-                          Avg / Day: <strong className="font-medium text-slate-800 tabular-nums">{q.perDay.toFixed(1)}</strong>
-                        </span>
-                      </div>
-                      <div className="flex items-center sm:justify-end">
-                        <span className="rounded-full border border-blue-200/70 bg-blue-50 px-3 py-0.5 text-[11px] font-medium text-[#2563EB] tabular-nums">
-                          {q.usedPct.toFixed(1)}% Used
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <div className="overflow-x-auto border-y border-slate-200/80">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200/80 text-[10px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="py-2.5 pr-2 w-8">#</th>
+                        <th className="py-2.5 px-2">Doctor</th>
+                        <th className="py-2.5 px-2 text-right">Daily Quota</th>
+                        <th className="py-2.5 px-2 text-right">Avg / Day</th>
+                        <th className="py-2.5 pl-2 text-right">Quota Used</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {pagedDoctorQuota.rows.map((q, idx) => (
+                        <tr key={q.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3.5 pr-2 text-xs font-medium text-slate-400 tabular-nums">
+                            {String(pagedDoctorQuota.startIndex + idx).padStart(2, '0')}
+                          </td>
+                          <td className="py-3.5 px-2 text-sm font-medium text-[#16191E] whitespace-nowrap">
+                            {q.name}
+                          </td>
+                          <td className="py-3.5 px-2 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                            {q.dailyQuota}
+                          </td>
+                          <td className="py-3.5 px-2 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                            {q.perDay.toFixed(1)}
+                          </td>
+                          <td className="py-3.5 pl-2 text-right whitespace-nowrap">
+                            <span className="inline-block rounded-full border border-blue-200/70 bg-blue-50 px-3 py-0.5 text-[11px] font-medium text-[#2563EB] tabular-nums">
+                              {q.usedPct.toFixed(1)}% Used
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
                 <DoctorTablePagination
                   currentPage={pagedDoctorQuota.currentPage}
@@ -3749,6 +5187,138 @@ export function AnalyticsView({
             </div>
           </div>
         </>
+      )}
+
+      {selectedPatientRecord && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setSelectedPatientRecord(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-[#ECEEF2] shadow-xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-200/80 flex items-start justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                  Patient Overall Profile &amp; Visit History
+                </span>
+                <h4 className="text-base font-semibold text-[#16191E] mt-0.5">
+                  {selectedPatientRecord.patientName || 'Walk-in Patient'}
+                </h4>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="w-3 h-3 text-slate-400" />
+                    {selectedPatientRecord.phone || 'No phone'}
+                  </span>
+                  {selectedPatientRecord.patientAge && <span>• {selectedPatientRecord.patientAge} yrs</span>}
+                  {selectedPatientRecord.patientGender && <span>• {selectedPatientRecord.patientGender}</span>}
+                  <span>• {selectedPatientHistory.length} total visits</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() => void handleExportSinglePatientExcel(selectedPatientRecord)}
+                  disabled={isExportingExcel}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100/70 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintSinglePatient(selectedPatientRecord)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-[11px] font-medium text-[#2563EB] hover:bg-blue-100/70 transition-colors cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintSinglePatient(selectedPatientRecord)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-50 hover:text-[#2563EB] transition-colors cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPatientRecord(null)}
+                  aria-label="Close patient details"
+                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-3">
+              {selectedPatientHistory.map((visit) => (
+                <div
+                  key={visit.id}
+                  className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 space-y-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-[#16191E] tabular-nums">
+                      {visit.dateKey}
+                      {visit.hour !== null ? ` • ${String(visit.hour).padStart(2, '0')}:00` : ''}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border border-slate-200 bg-white text-slate-600">
+                        {visit.channel === 'whatsapp' ? 'WhatsApp' : 'Walk-in'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border border-blue-200/70 bg-blue-50 text-[#2563EB]">
+                        {visit.isNoShow && !visit.isCancelled ? 'No-Show' : visit.status}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-slate-600">
+                    <span className="font-medium text-slate-800">{visit.doctorName}</span> • {visit.branchName}
+                  </div>
+                  {visit.diagnosis && (
+                    <div className="text-slate-700">
+                      <span className="font-medium">Diagnosis:</span> {visit.diagnosis}
+                    </div>
+                  )}
+                  {visit.clinicalNotes && (
+                    <div className="text-slate-600">
+                      <span className="font-medium text-slate-700">Clinical Notes:</span> {visit.clinicalNotes}
+                    </div>
+                  )}
+                  {visit.nextVisitDate && (
+                    <div className="text-[#2563EB]">
+                      <span className="font-medium">Next Visit / Follow-Up:</span>{' '}
+                      <span className="tabular-nums font-semibold">{visit.nextVisitDate}</span>
+                    </div>
+                  )}
+                  {visit.cancellationReason && (
+                    <div className="text-rose-600">
+                      <span className="font-medium">Cancellation Reason:</span> {visit.cancellationReason}
+                    </div>
+                  )}
+                  <div className="pt-1 border-t border-slate-200/70">
+                    <span className="font-medium text-slate-700 block mb-1">Prescribed Medicines:</span>
+                    {(visit.medications || []).length > 0 ? (
+                      <ul className="space-y-1">
+                        {(visit.medications || []).map((med, mIdx) => (
+                          <li
+                            key={`${visit.id}-med-${mIdx}`}
+                            className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200/80 text-slate-700 font-medium"
+                          >
+                            {med}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span className="text-slate-400">No medicines prescribed</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </motion.section>
   );

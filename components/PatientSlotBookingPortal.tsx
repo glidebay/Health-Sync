@@ -713,8 +713,8 @@ export function PatientSlotBookingPortal({
                   />
                 </div>
               ) : (
-                <div className="w-12 h-12 rounded-full border border-blue-100 bg-blue-50 flex items-center justify-center text-[#2563EB] flex-shrink-0">
-                  <HeartPulse className="w-5 h-5 stroke-[2]" />
+                <div className="w-12 h-12 rounded-full border border-blue-100 bg-white p-1.5 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                  <img src="/images/healthsync-logo.png" alt="HealthSync Logo" className="w-full h-full object-contain" />
                 </div>
               )}
 
