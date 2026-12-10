@@ -7,8 +7,10 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Clock,
 } from 'lucide-react';
 import { Patient } from '@/types';
+import { DbDoctor } from '@/types/database';
 import { NumberedPagination } from '@/components/ui/pagination';
 import { RescheduleModal, ReallocateStrategy } from './RescheduleModal';
 import { CancelModal } from './CancelModal';
@@ -16,6 +18,7 @@ import { formatPatientToken } from '@/lib/utils';
 import { fetchPatientAppointmentsFromDb } from '@/lib/supabaseService';
 import { supabase } from '@/lib/supabaseClient';
 import { EcgActionLoader } from '@/components/loading/EcgActionLoader';
+import { useClinic } from '@/context/ClinicContext';
 
 interface QueueListProps {
   queue: Patient[];
@@ -25,16 +28,19 @@ interface QueueListProps {
     patientId: string;
     strategy: ReallocateStrategy;
     newSlotTime: string;
+    newDate?: string;
     reason: string;
     swapWithPatientId?: string;
     delayMinutes?: number;
     cascadeAll?: boolean;
     setUrgentPriority?: boolean;
+    newDoctorId?: string | null;
   }) => Promise<void> | void;
   onStartConsultation?: (patientId: string) => void;
   itemsPerPage?: number;
   locationId?: string;
   clinicId?: string;
+  availableDoctors?: DbDoctor[];
 }
 
 function getTodayIST(): string {
@@ -81,16 +87,29 @@ export function QueueList({
   itemsPerPage = 10,
   locationId,
   clinicId,
+  availableDoctors = [],
 }: QueueListProps) {
+  const { config } = useClinic();
   const todayIST = useMemo(() => getTodayIST(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayIST);
   const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [dbPatients, setDbPatients] = useState<Patient[] | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   const [selectedPatientForReschedule, setSelectedPatientForReschedule] = useState<Patient | null>(null);
   const [selectedPatientForCancel, setSelectedPatientForCancel] = useState<Patient | null>(null);
+
+  const lateGraceMins = useMemo(() => {
+    const n = Number(config?.late_grace_period_mins);
+    return Number.isFinite(n) && n > 0 ? n : 15;
+  }, [config?.late_grace_period_mins]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -100,6 +119,13 @@ export function QueueList({
     async (silent: boolean = false) => {
       if (!silent) setIsLoading(true);
       try {
+        if (config?.auto_move_unattended && selectedDate === todayIST) {
+          try {
+            await supabase.rpc('process_late_arrivals_and_unattended', {
+              p_location_id: locationId || null,
+            });
+          } catch {}
+        }
         const fetchedPatients = await fetchPatientAppointmentsFromDb({
           date: selectedDate,
           status: 'All',
@@ -113,7 +139,7 @@ export function QueueList({
         if (!silent) setIsLoading(false);
       }
     },
-    [selectedDate, locationId, clinicId]
+    [selectedDate, locationId, clinicId, config?.auto_move_unattended, todayIST]
   );
 
   useEffect(() => {
@@ -150,16 +176,48 @@ export function QueueList({
   }, [dbPatients, queue]);
 
   const activePatientsAllDoctors = useMemo(() => {
+    const parseSlotMinutes = (t?: string): number => {
+      if (!t) return Number.MAX_SAFE_INTEGER;
+      const m = t.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+      if (!m) return Number.MAX_SAFE_INTEGER;
+      let h = parseInt(m[1], 10);
+      const mins = parseInt(m[2], 10);
+      const period = (m[3] || '').toUpperCase();
+      if (period === 'PM' && h < 12) h += 12;
+      if (period === 'AM' && h === 12) h = 0;
+      return h * 60 + mins;
+    };
+
+    const sortRule = String(config?.queue_sort_order || 'Scheduled Time').toLowerCase();
+
     return rawPatients
       .filter((p) => p.status !== 'Cancelled' && p.status !== 'Completed')
       .slice()
       .sort((a, b) => {
-        const tokA = Number(a.queueTokenNo ?? 999999);
-        const tokB = Number(b.queueTokenNo ?? 999999);
-        if (tokA !== tokB) return tokA - tokB;
-        return String(a.time || '').localeCompare(String(b.time || ''));
+        if (sortRule === 'arrival order' || sortRule === 'arrival_order') {
+          const aCreated = a.createdAt ? new Date(a.createdAt).getTime() : Number.MAX_SAFE_INTEGER;
+          const bCreated = b.createdAt ? new Date(b.createdAt).getTime() : Number.MAX_SAFE_INTEGER;
+          if (aCreated !== bCreated) return aCreated - bCreated;
+          return (a.queueTokenNo ?? Number.MAX_SAFE_INTEGER) - (b.queueTokenNo ?? Number.MAX_SAFE_INTEGER);
+        }
+
+        const aUrgent = a.priority === 'Urgent' ? 0 : 1;
+        const bUrgent = b.priority === 'Urgent' ? 0 : 1;
+        if (aUrgent !== bUrgent) return aUrgent - bUrgent;
+
+        if (sortRule === 'vip first' || sortRule === 'vip_first') {
+          const aTok = a.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+          const bTok = b.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+          if (aTok !== bTok) return aTok - bTok;
+        }
+
+        const aMins = parseSlotMinutes(a.time);
+        const bMins = parseSlotMinutes(b.time);
+        if (aMins !== bMins) return aMins - bMins;
+
+        return (a.queueTokenNo ?? Number.MAX_SAFE_INTEGER) - (b.queueTokenNo ?? Number.MAX_SAFE_INTEGER);
       });
-  }, [rawPatients]);
+  }, [rawPatients, config?.queue_sort_order]);
 
   const doctorTabs = useMemo(() => {
     const map = new Map<string, { id: string; name: string; count: number }>();
@@ -335,6 +393,35 @@ export function QueueList({
                   (p.visitType || '').toLowerCase().includes('whatsapp') ||
                   (p.visitType || '').toLowerCase().includes('online');
 
+                let lateMinutes = 0;
+                if (selectedDate === todayIST && p.status === 'Waiting') {
+                  let scheduledMs: number | null = null;
+                  if (p.scheduledTime) {
+                    const parsed = Date.parse(p.scheduledTime);
+                    if (Number.isFinite(parsed)) scheduledMs = parsed;
+                  }
+                  if (scheduledMs === null && p.time) {
+                    const m = p.time.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+                    if (m) {
+                      let h = parseInt(m[1], 10);
+                      const mins = parseInt(m[2], 10);
+                      const period = (m[3] || '').toUpperCase();
+                      if (period === 'PM' && h < 12) h += 12;
+                      if (period === 'AM' && h === 12) h = 0;
+                      const istIso = `${todayIST}T${String(h).padStart(2, '0')}:${String(mins).padStart(2, '0')}:00+05:30`;
+                      const parsed = Date.parse(istIso);
+                      if (Number.isFinite(parsed)) scheduledMs = parsed;
+                    }
+                  }
+                  if (scheduledMs !== null) {
+                    const diffMins = Math.floor((nowTick - scheduledMs) / 60000);
+                    if (diffMins >= lateGraceMins) {
+                      lateMinutes = diffMins;
+                    }
+                  }
+                }
+                const isLate = lateMinutes > 0;
+
                 return (
                   <li key={p.id}>
                     <div
@@ -406,6 +493,12 @@ export function QueueList({
                               Urgent Priority
                             </li>
                           )}
+                          {isLate && (
+                            <li className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3 py-0.5 text-[11px] font-medium text-amber-800">
+                              <Clock className="size-3" aria-hidden />
+                              Late (+{lateMinutes}m)
+                            </li>
+                          )}
                         </ul>
                       </div>
 
@@ -472,6 +565,7 @@ export function QueueList({
         isOpen={!!selectedPatientForReschedule}
         patient={selectedPatientForReschedule}
         queue={currentPatients.length > 0 ? currentPatients : queue}
+        availableDoctors={availableDoctors}
         onClose={() => setSelectedPatientForReschedule(null)}
         onReschedulePatient={async (params) => {
           await onReschedulePatient(params);

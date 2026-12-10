@@ -32,6 +32,7 @@ import { NumberedPagination } from '@/components/ui/pagination';
 import { formatPatientToken, getTodayIST } from '@/lib/utils';
 import { fetchPatientAppointmentsFromDb, fetchPavilionDashboardSummaryDb, getDoctors } from '@/lib/supabaseService';
 import { supabase } from '@/lib/supabaseClient';
+import { useClinic } from '@/context/ClinicContext';
 import EcgActionLoader from '@/components/loading/EcgActionLoader';
 
 interface DashboardViewProps {
@@ -92,6 +93,8 @@ export function DashboardView({
   branchName,
   availableDoctors = [],
 }: DashboardViewProps) {
+  const { config } = useClinic();
+  const todayIST = useMemo(() => getTodayIST(), []);
   const [selectedPatientForReschedule, setSelectedPatientForReschedule] = useState<Patient | null>(null);
   const [selectedPatientForCancel, setSelectedPatientForCancel] = useState<Patient | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -100,8 +103,19 @@ export function DashboardView({
   const [dbDoctors, setDbDoctors] = useState<DbDoctor[]>([]);
   const [pavilionSummary, setPavilionSummary] = useState<any>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [activeTooltipIndex, setActiveTooltipIndex] = useState<number>(6);
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
+
+  const lateGraceMins = useMemo(() => {
+    const n = Number(config?.late_grace_period_mins);
+    return Number.isFinite(n) && n > 0 ? n : 15;
+  }, [config?.late_grace_period_mins]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
 
   const itemsPerPage = 5;
   const doctorsPerPage = 5;
@@ -208,12 +222,51 @@ export function DashboardView({
   }, [loadData, clinicId, locationId]);
 
   const effectiveQueue = useMemo(() => {
+    const parseSlotMinutes = (t?: string): number => {
+      if (!t) return Number.MAX_SAFE_INTEGER;
+      const m = t.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+      if (!m) return Number.MAX_SAFE_INTEGER;
+      let h = parseInt(m[1], 10);
+      const mins = parseInt(m[2], 10);
+      const period = (m[3] || '').toUpperCase();
+      if (period === 'PM' && h < 12) h += 12;
+      if (period === 'AM' && h === 12) h = 0;
+      return h * 60 + mins;
+    };
+
+    const sortRule = String(config?.queue_sort_order || 'Scheduled Time').toLowerCase();
     const list = dbPatients !== null ? dbPatients : filteredQueue;
     const active = list.filter((p) => p.status !== 'Cancelled');
-    const notCompleted = active.filter((p) => p.status !== 'Completed');
+    const notCompleted = active
+      .filter((p) => p.status !== 'Completed')
+      .slice()
+      .sort((a, b) => {
+        if (sortRule === 'arrival order' || sortRule === 'arrival_order') {
+          const aCreated = a.createdAt ? new Date(a.createdAt).getTime() : Number.MAX_SAFE_INTEGER;
+          const bCreated = b.createdAt ? new Date(b.createdAt).getTime() : Number.MAX_SAFE_INTEGER;
+          if (aCreated !== bCreated) return aCreated - bCreated;
+          return (a.queueTokenNo ?? Number.MAX_SAFE_INTEGER) - (b.queueTokenNo ?? Number.MAX_SAFE_INTEGER);
+        }
+
+        const aUrgent = a.priority === 'Urgent' ? 0 : 1;
+        const bUrgent = b.priority === 'Urgent' ? 0 : 1;
+        if (aUrgent !== bUrgent) return aUrgent - bUrgent;
+
+        if (sortRule === 'vip first' || sortRule === 'vip_first') {
+          const aTok = a.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+          const bTok = b.queueTokenNo ?? Number.MAX_SAFE_INTEGER;
+          if (aTok !== bTok) return aTok - bTok;
+        }
+
+        const aMins = parseSlotMinutes(a.time);
+        const bMins = parseSlotMinutes(b.time);
+        if (aMins !== bMins) return aMins - bMins;
+
+        return (a.queueTokenNo ?? Number.MAX_SAFE_INTEGER) - (b.queueTokenNo ?? Number.MAX_SAFE_INTEGER);
+      });
     const completed = active.filter((p) => p.status === 'Completed');
     return [...notCompleted, ...completed];
-  }, [dbPatients, filteredQueue]);
+  }, [dbPatients, filteredQueue, config?.queue_sort_order]);
 
   const activePatientsList = useMemo(() => {
     return (dbPatients !== null ? dbPatients : queue).filter((p) => p.status !== 'Cancelled');
@@ -1119,6 +1172,35 @@ Register new appointments, reschedule existing bookings, or reallocate patients 
                   Boolean(p.visitType) &&
                   (Boolean(p.visitType?.toLowerCase().includes('whatsapp')) || Boolean(p.visitType?.toLowerCase().includes('online')));
 
+                let lateMinutes = 0;
+                if (isWaiting) {
+                  let scheduledMs: number | null = null;
+                  if (p.scheduledTime) {
+                    const parsed = Date.parse(p.scheduledTime);
+                    if (Number.isFinite(parsed)) scheduledMs = parsed;
+                  }
+                  if (scheduledMs === null && p.time) {
+                    const m = p.time.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+                    if (m) {
+                      let h = parseInt(m[1], 10);
+                      const mins = parseInt(m[2], 10);
+                      const period = (m[3] || '').toUpperCase();
+                      if (period === 'PM' && h < 12) h += 12;
+                      if (period === 'AM' && h === 12) h = 0;
+                      const istIso = `${todayIST}T${String(h).padStart(2, '0')}:${String(mins).padStart(2, '0')}:00+05:30`;
+                      const parsed = Date.parse(istIso);
+                      if (Number.isFinite(parsed)) scheduledMs = parsed;
+                    }
+                  }
+                  if (scheduledMs !== null) {
+                    const diffMins = Math.floor((nowTick - scheduledMs) / 60000);
+                    if (diffMins >= lateGraceMins) {
+                      lateMinutes = diffMins;
+                    }
+                  }
+                }
+                const isLate = lateMinutes > 0;
+
                 return (
                   <li key={p.id}>
                     <div
@@ -1166,6 +1248,12 @@ Register new appointments, reschedule existing bookings, or reallocate patients 
                             <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200/70 px-2.5 py-0.5 font-medium">
                               <Flame className="w-2.5 h-2.5 fill-rose-500 text-rose-500" />
                               Urgent
+                            </span>
+                          )}
+                          {isLate && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 px-2.5 py-0.5 font-medium">
+                              <Clock className="w-2.5 h-2.5" aria-hidden />
+                              Late (+{lateMinutes}m)
                             </span>
                           )}
                         </div>
@@ -1351,7 +1439,8 @@ Register new appointments, reschedule existing bookings, or reallocate patients 
       <RescheduleModal
         isOpen={!!selectedPatientForReschedule}
         patient={selectedPatientForReschedule}
-        queue={queue}
+        queue={effectiveQueue.length > 0 ? effectiveQueue : queue}
+        availableDoctors={dbDoctors.length > 0 ? dbDoctors : availableDoctors}
         onClose={() => setSelectedPatientForReschedule(null)}
         onReschedulePatient={onReschedulePatient || (async () => { })}
       />

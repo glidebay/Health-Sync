@@ -3,6 +3,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { Patient } from '@/types';
+import { DbDoctor } from '@/types/database';
 import { QueueList } from '@/components/reception/QueueList';
 import { ReallocateStrategy } from '@/components/reception/RescheduleModal';
 
@@ -15,16 +16,19 @@ interface AssistantViewProps {
     patientId: string;
     strategy: ReallocateStrategy;
     newSlotTime: string;
+    newDate?: string;
     reason: string;
     swapWithPatientId?: string;
     delayMinutes?: number;
     cascadeAll?: boolean;
     setUrgentPriority?: boolean;
+    newDoctorId?: string | null;
   }) => Promise<void> | void;
   onStartConsultation?: (patientId: string) => void;
   locationId?: string;
   clinicId?: string;
   branchName?: string;
+  availableDoctors?: DbDoctor[];
 }
 
 export function AssistantView({
@@ -37,6 +41,7 @@ export function AssistantView({
   locationId,
   clinicId,
   branchName,
+  availableDoctors = [],
 }: AssistantViewProps) {
   return (
     <motion.section
@@ -55,6 +60,7 @@ export function AssistantView({
         onStartConsultation={onStartConsultation}
         locationId={locationId}
         clinicId={clinicId}
+        availableDoctors={availableDoctors}
       />
     </motion.section>
   );

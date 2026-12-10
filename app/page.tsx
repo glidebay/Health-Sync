@@ -2546,6 +2546,7 @@ function DashboardContent() {
                     locationId={currentLocation?.id}
                     clinicId={currentClinicId || currentLocation?.clinic_id || undefined}
                     branchName={currentLocation?.branch_name || undefined}
+                    availableDoctors={availableDoctors}
                     onRegisterWalkin={() => setShowWalkinModal(true)}
                     onReallocate={handleReallocate}
                     onCancelAppointment={handleCancelAppointment}

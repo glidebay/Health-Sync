@@ -1071,24 +1071,21 @@ export function InventoryView({
                   <li key={item.id}>
                     <div
                       onClick={() => handleOpenDetails(item)}
-                      className="group grid grid-cols-1 gap-4 py-5 sm:py-6 transition-colors sm:grid-cols-[2.75rem_1fr_auto] sm:gap-6 lg:grid-cols-[2.75rem_1.2fr_1.4fr_auto] lg:gap-8 items-start sm:items-center cursor-pointer hover:bg-slate-50/70 -mx-6 sm:-mx-8 px-6 sm:px-8"
+                      className="group grid grid-cols-1 gap-3.5 py-4 sm:py-5 transition-colors sm:grid-cols-[2.25rem_1fr_auto] sm:gap-5 lg:grid-cols-[2.25rem_1.35fr_1fr_auto] lg:gap-6 items-start sm:items-center cursor-pointer hover:bg-slate-50/70 -mx-6 sm:-mx-8 px-6 sm:px-8"
                     >
                       {/* Index */}
-                      <span className="text-xs font-medium text-slate-400 tabular-nums sm:pt-0.5">
+                      <span className="text-xs font-medium text-slate-400 tabular-nums">
                         {rowNumber}
                       </span>
 
                       {/* Medicine Identity */}
-                      <div className="min-w-0 space-y-1.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="text-sm sm:text-base font-semibold text-[#16191E] group-hover:text-blue-600 transition-colors truncate">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <h4 className="text-sm sm:text-[15px] font-semibold text-[#16191E] group-hover:text-blue-600 transition-colors truncate">
                             {item.brandName}
                           </h4>
-                          <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600">
-                            {item.sku}
-                          </span>
                           {item.sellingPrice && item.sellingPrice > 0 ? (
-                            <span className="rounded-full border border-emerald-200/70 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                            <span className="shrink-0 rounded-full border border-emerald-200/70 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 tabular-nums">
                               {currencySymbol}{item.sellingPrice.toFixed(2)}
                             </span>
                           ) : (
@@ -1099,64 +1096,52 @@ export function InventoryView({
                                 setSelectedMedicineForEdit(item);
                                 setIsEditModalOpen(true);
                               }}
-                              className="rounded-full border border-amber-200 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700 cursor-pointer"
+                              className="shrink-0 rounded-full border border-amber-200 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700 cursor-pointer"
                             >
                               Set Price
                             </button>
                           )}
                         </div>
                         <p className="text-xs text-slate-500 truncate">
-                          {item.genericName} • {item.manufacturer}
+                          {item.genericName}
                         </p>
                       </div>
 
-                      {/* Stock, Category & Expiry Pills */}
-                      <div className="sm:col-start-2 lg:col-start-auto min-w-0 space-y-2.5">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                          <span className="font-medium text-[#16191E]">
-                            {item.totalStock} {item.unit}
-                          </span>
-                          <span className="text-slate-300">•</span>
-                          <span>
-                            {item.dosageForm} ({item.strength})
-                          </span>
-                          <span className="text-slate-300">•</span>
-                          <span>
-                            Exp: {nearestBatch ? nearestBatch.expiryDate : 'N/A'}
-                          </span>
-                        </div>
-                        <ul className="flex flex-wrap gap-2">
-                          <li className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-600">
-                            {item.category}
-                          </li>
-                          <li
+                      {/* Stock & Status */}
+                      <div className="sm:col-start-2 lg:col-start-auto min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                        <span className="text-xs font-semibold text-[#16191E] tabular-nums">
+                          {item.totalStock} {item.unit}
+                        </span>
+                        <span className="text-xs text-slate-500 tabular-nums">
+                          Exp: {nearestBatch ? nearestBatch.expiryDate : 'N/A'}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                            item.stockStatus === 'Available'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
+                              : item.stockStatus === 'Low Stock'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200/70'
+                                : 'bg-rose-50 text-rose-700 border-rose-200/70'
+                          }`}
+                        >
+                          {item.stockStatus}
+                        </span>
+                        {item.expiryStatus !== 'Valid' && (
+                          <span
                             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                              item.stockStatus === 'Available'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
-                                : item.stockStatus === 'Low Stock'
-                                  ? 'bg-amber-50 text-amber-700 border-amber-200/70'
-                                  : 'bg-rose-50 text-rose-700 border-rose-200/70'
+                              item.expiryStatus === 'Near Expiry'
+                                ? 'bg-orange-50 text-orange-700 border-orange-200/70'
+                                : 'bg-rose-50 text-rose-700 border-rose-200/70'
                             }`}
                           >
-                            {item.stockStatus}
-                          </li>
-                          {item.expiryStatus !== 'Valid' && (
-                            <li
-                              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                                item.expiryStatus === 'Near Expiry'
-                                  ? 'bg-orange-50 text-orange-700 border-orange-200/70'
-                                  : 'bg-rose-50 text-rose-700 border-rose-200/70'
-                              }`}
-                            >
-                              {item.expiryStatus}
-                            </li>
-                          )}
-                        </ul>
+                            {item.expiryStatus}
+                          </span>
+                        )}
                       </div>
 
-                      {/* Quick Restock & Actions */}
+                      {/* Quick Restock & Edit */}
                       <div
-                        className="flex items-center justify-end gap-2 sm:col-start-3 sm:row-start-1 lg:col-start-4"
+                        className="flex items-center justify-end gap-2 sm:col-start-3 sm:row-start-1 lg:col-start-4 shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <input
@@ -1167,7 +1152,7 @@ export function InventoryView({
                           onChange={(e) =>
                             setStockUpdates((prev) => ({ ...prev, [item.id]: e.target.value }))
                           }
-                          className="w-16 h-8 text-xs px-2 text-center bg-slate-50 border border-slate-200 rounded-full outline-none focus:border-slate-400 focus:bg-white"
+                          className="w-16 h-8 text-xs px-2 text-center bg-slate-50 border border-slate-200 rounded-full outline-none focus:border-slate-400 focus:bg-white tabular-nums"
                         />
                         <button
                           type="button"
@@ -1188,15 +1173,6 @@ export function InventoryView({
                         >
                           <Pencil className="w-3 h-3" />
                           <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDetails(item)}
-                          className="h-8 px-3 rounded-full border border-slate-200 bg-white hover:bg-[#2563EB] hover:text-white hover:border-[#2563EB] text-slate-700 text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1"
-                          title="View Full Details"
-                        >
-                          <Eye className="w-3 h-3" />
-                          <span>Details</span>
                         </button>
                       </div>
                     </div>
