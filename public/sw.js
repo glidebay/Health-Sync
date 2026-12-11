@@ -1,15 +1,24 @@
-const CACHE_NAME = 'healthsync-static-v1';
+const CACHE_NAME = 'healthsync-static-v2';
 
-const STATIC_EXT_RE = /\.(?:png|jpg|jpeg|svg|webp|gif|ico|woff2?|ttf|eot|css|js)$/i;
+const STATIC_EXT_RE = /\.(?:png|jpg|jpeg|svg|webp|gif|ico|woff2?|ttf|eot)$/i;
 
 function isCacheableStaticRequest(request) {
   if (request.method !== 'GET') return false;
   if (request.mode === 'navigate') return false;
 
+  // Never intercept or cache assets on localhost/dev so edits & refreshes are always live
+  if (
+    self.location.hostname === 'localhost' ||
+    self.location.hostname === '127.0.0.1'
+  ) {
+    return false;
+  }
+
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return false;
   if (url.pathname.startsWith('/api/')) return false;
 
+  // In production, /_next/static/ filenames are content-hashed; images/fonts are safe to cache
   return (
     url.pathname.startsWith('/_next/static/') ||
     STATIC_EXT_RE.test(url.pathname)
