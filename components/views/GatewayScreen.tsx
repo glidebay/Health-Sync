@@ -97,18 +97,15 @@ export function GatewayScreen({
   onSubmitPin,
 }: GatewayScreenProps) {
   const envClinicSlug = (process.env.NEXT_PUBLIC_CLINIC_SLUG || '').trim();
-  const [step, setStep] = useState<GatewayStep>('clinic');
+  const [step, setStep] = useState<GatewayStep>('branch');
   const [testimonialIdx, setTestimonialIdx] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const [clinicCode, setClinicCode] = useState('');
-  const [isPresetClinicLocked, setIsPresetClinicLocked] = useState(Boolean(envClinicSlug));
   const [isLoadingClinics, setIsLoadingClinics] = useState(true);
   const [selectedClinic, setSelectedClinic] = useState<ClinicOption | null>(null);
 
   const [branches, setBranches] = useState<DbClinicLocation[]>([]);
-  const [isLoadingBranches, setIsLoadingBranches] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState<DbClinicLocation | null>(null);
   const [isBranchOpen, setIsBranchOpen] = useState(false);
 
@@ -191,7 +188,11 @@ export function GatewayScreen({
 
         const targetSlug = envClinicSlug || querySlug || subSlug || savedSlug;
         if (!targetSlug) {
-          if (active) setStep('clinic');
+          if (active) {
+            setSelectedClinic(null);
+            setErrorMsg('Open your clinic’s dedicated link (e.g. ?clinic=bharath-medgru) to continue.');
+            setStep('branch');
+          }
           return;
         }
 
@@ -200,9 +201,7 @@ export function GatewayScreen({
 
         if (resolved) {
           setSelectedClinic(resolved.clinic);
-          setClinicCode(resolved.clinic.slug || targetSlug);
           setBranches(resolved.branches);
-          setIsPresetClinicLocked(Boolean(envClinicSlug));
           if (typeof window !== 'undefined' && (querySlug || subSlug || savedSlug)) {
             localStorage.setItem(
               PRESET_CLINIC_STORAGE_KEY,
@@ -220,9 +219,9 @@ export function GatewayScreen({
           if (typeof window !== 'undefined' && savedSlug === targetSlug && !querySlug) {
             localStorage.removeItem(PRESET_CLINIC_STORAGE_KEY);
           }
-          setClinicCode(targetSlug);
-          setErrorMsg('Clinic code not found. Please check your clinic link or code.');
-          setStep('clinic');
+          setSelectedClinic(null);
+          setErrorMsg('Clinic link not found. Please check your clinic URL.');
+          setStep('branch');
         }
       } catch {
         if (active) setStep('clinic');
@@ -338,43 +337,6 @@ export function GatewayScreen({
       requestAnimationFrame(() => requestAnimationFrame(runEntrance));
     });
   }, []);
-
-  const handleClinicNext = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const cleanCode = clinicCode.trim().toLowerCase();
-    if (!cleanCode) {
-      setErrorMsg('Please enter your clinic code.');
-      return;
-    }
-    setErrorMsg('');
-    setIsLoadingBranches(true);
-    try {
-      const resolved = await resolveClinicBySlug(cleanCode);
-      if (!resolved) {
-        setErrorMsg('Clinic code not found. Check your clinic link or contact admin.');
-        return;
-      }
-      setSelectedClinic(resolved.clinic);
-      setBranches(resolved.branches);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(
-          PRESET_CLINIC_STORAGE_KEY,
-          (resolved.clinic.slug || cleanCode).toLowerCase()
-        );
-      }
-      if (resolved.branches.length > 0) {
-        setSelectedBranch(resolved.branches[0]);
-        setStep('branch');
-      } else {
-        setSelectedBranch(null);
-        setStep('pin');
-      }
-    } catch {
-      setErrorMsg('Could not verify clinic code. Please try again.');
-    } finally {
-      setIsLoadingBranches(false);
-    }
-  };
 
   const handleBranchNext = () => {
     if (!selectedBranch) return;
@@ -990,48 +952,28 @@ export function GatewayScreen({
             <h1 ref={headingRef} className="gw-heading">
               {isLoadingClinics
                 ? 'Connecting to your clinic...'
-                : step === 'clinic'
-                  ? 'Enter your clinic code'
+                : !selectedClinic
+                  ? 'Clinic Link Required'
                   : step === 'branch'
-                    ? selectedClinic?.name || 'Select your branch'
+                    ? selectedClinic.name || 'Select your branch'
                     : 'Enter security PIN'}
             </h1>
             <p ref={sublineRef} className="gw-subline">
               {isLoadingClinics
                 ? 'Preparing your clinic workspace & branches.'
-                : step === 'clinic'
-                  ? 'Use your clinic code (e.g. aster-prime) or open your clinic link directly.'
+                : !selectedClinic
+                  ? 'Please use your clinic’s dedicated link to sign in.'
                   : step === 'branch'
                     ? 'Choose your branch to continue to live queues & chambers.'
                     : `Verify access for ${
                         selectedBranch
-                          ? `${selectedClinic?.name} · ${selectedBranch.branch_name}`
-                          : selectedClinic?.name
+                          ? `${selectedClinic.name} · ${selectedBranch.branch_name}`
+                          : selectedClinic.name
                       }.`}
             </p>
 
-            {/* STEP 1: PRIVATE CLINIC CODE INPUT (ONLY WHEN NO PRESET URL/ENV IS SET) */}
-            {step === 'clinic' && !isLoadingClinics && (
-              <form onSubmit={handleClinicNext} className="gw-pin-box">
-                <div className="gw-pin-wrap">
-                  <Building2 className="gw-pin-icon w-4 h-4" />
-                  <input
-                    type="text"
-                    value={clinicCode}
-                    onChange={(e) => {
-                      setClinicCode(e.target.value);
-                      if (errorMsg) setErrorMsg('');
-                    }}
-                    placeholder="Enter clinic code (e.g. aster-prime)"
-                    autoFocus
-                    className="gw-pin-input"
-                  />
-                </div>
-              </form>
-            )}
-
-            {/* STEP 2: BRANCH DROPDOWN (IF CLINIC HAS BRANCHES) */}
-            {step === 'branch' && (
+            {/* STEP 1: BRANCH DROPDOWN */}
+            {!isLoadingClinics && selectedClinic && step === 'branch' && (
               <div ref={branchDropRef} className="gw-dropdown-wrap">
                 <button
                   type="button"
@@ -1105,74 +1047,50 @@ export function GatewayScreen({
             )}
 
             {/* Primary Forest Pill Action Button */}
-            <button
-              ref={actionBtnRef}
-              type="button"
-              className="gw-btn-primary"
-              disabled={
-                isLoadingClinics ||
-                (step === 'clinic' && (!clinicCode.trim() || isLoadingBranches)) ||
-                (step === 'branch' && !selectedBranch) ||
-                (step === 'pin' && (isVerifyingPin || !pin.trim()))
-              }
-              onClick={() => {
-                if (step === 'clinic') handleClinicNext();
-                else if (step === 'branch') handleBranchNext();
-                else handlePinVerify();
-              }}
-            >
-              {(isLoadingClinics || isLoadingBranches || isVerifyingPin) && (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              )}
-              <span>
-                {isLoadingClinics
-                  ? 'Loading clinic...'
-                  : step === 'clinic'
-                    ? isLoadingBranches
-                      ? 'Checking clinic...'
-                      : 'Continue'
+            {(isLoadingClinics || selectedClinic) && (
+              <button
+                ref={actionBtnRef}
+                type="button"
+                className="gw-btn-primary"
+                disabled={
+                  isLoadingClinics ||
+                  (step === 'branch' && !selectedBranch) ||
+                  (step === 'pin' && (isVerifyingPin || !pin.trim()))
+                }
+                onClick={() => {
+                  if (step === 'branch') handleBranchNext();
+                  else handlePinVerify();
+                }}
+              >
+                {(isLoadingClinics || isVerifyingPin) && (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                )}
+                <span>
+                  {isLoadingClinics
+                    ? 'Loading branches...'
                     : step === 'branch'
                       ? 'Continue'
                       : isVerifyingPin
                         ? 'Verifying PIN...'
                         : 'Unlock Clinic'}
-              </span>
-            </button>
+                </span>
+              </button>
+            )}
 
-            {/* Same-length Back Pill Button on Branch & PIN steps */}
-            {((step === 'branch' && !isPresetClinicLocked) || step === 'pin') && (
+            {/* Back to Branches on PIN step when clinic has branches */}
+            {selectedClinic && step === 'pin' && branches.length > 0 && (
               <button
                 ref={footerLineRef as unknown as React.RefObject<HTMLButtonElement>}
                 type="button"
                 className="gw-btn-secondary"
                 onClick={() => {
                   setErrorMsg('');
-                  if (step === 'branch') {
-                    if (typeof window !== 'undefined') {
-                      localStorage.removeItem(PRESET_CLINIC_STORAGE_KEY);
-                    }
-                    setStep('clinic');
-                  } else {
-                    setPin('');
-                    if (branches.length > 0) {
-                      setStep('branch');
-                    } else if (!isPresetClinicLocked) {
-                      if (typeof window !== 'undefined') {
-                        localStorage.removeItem(PRESET_CLINIC_STORAGE_KEY);
-                      }
-                      setStep('clinic');
-                    }
-                  }
+                  setPin('');
+                  setStep('branch');
                 }}
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>
-                  {step === 'branch'
-                    ? 'Switch Clinic'
-                    : branches.length > 0
-                      ? 'Back to Branches'
-                      : 'Switch Clinic'}
-                </span>
+                <span>Back to Branches</span>
               </button>
             )}
           </div>
