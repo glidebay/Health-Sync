@@ -51,7 +51,7 @@ interface ClinicContextType {
   isLoading: boolean;
   currentDoctor: { id: string; name: string; title: string; regNo?: string } | null;
   config: AppConfig;
-  
+
   switchTab: (tab: TabType) => void;
   openAuthModal: (targetTab?: TabType) => void;
   closeAuthModal: () => void;
@@ -61,7 +61,7 @@ interface ClinicContextType {
   updateAllConfigs: (newConfig: Partial<AppConfig>) => Promise<boolean>;
   refreshConfig: (clinicId?: string, locationId?: string) => Promise<void>;
   resetConfigToDefaults: () => Promise<void>;
-  
+
   registerPatient: (
     name: string,
     age: number,
@@ -71,7 +71,7 @@ interface ClinicContextType {
   ) => void;
   updatePatientStatus: (patientId: string, status: PatientStatus) => void;
   reallocateSlot: (patientId: string) => void;
-  
+
   startConsultation: (patientId: string) => void;
   setDiagnosticNotes: (notes: string) => void;
   addMedicineToRx: (medId: number | string, qty: number, dosage?: string) => { success: boolean; message?: string };
@@ -79,10 +79,10 @@ interface ClinicContextType {
   completeConsultation: () => boolean;
   closePrintModal: () => void;
   reprintConsultation: (record: ConsultationRecord) => void;
-  
+
   addNewInventoryItem: (generic: string, brand: string, qty: number, unit?: string) => boolean;
   restockItem: (id: number | string, additionalQty: number) => boolean;
-  
+
   dismissLoading: () => void;
   replayLoading: () => void;
 }
@@ -95,13 +95,13 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
   const [activeTab, setActiveTab] = useState<TabType>('assistant');
   const [intendedTab, setIntendedTab] = useState<TabType | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
-  
+
   const [patients, setPatients] = useState<Patient[]>(INITIAL_PATIENTS);
   const [inventory, setInventory] = useState<InventoryItem[]>(INITIAL_INVENTORY);
   const [activePatient, setActivePatient] = useState<Patient | null>(null);
   const [currentPrescription, setCurrentPrescription] = useState<PrescriptionItem[]>([]);
   const [diagnosticNotes, setDiagnosticNotes] = useState<string>('');
-  
+
   const [completedConsultations, setCompletedConsultations] = useState<ConsultationRecord[]>([]);
   const [activePrintRecord, setActivePrintRecord] = useState<ConsultationRecord | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
@@ -111,7 +111,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     title: string;
     regNo?: string;
   } | null>(null);
-  
+
   const [config, setConfig] = useState<AppConfig>(getAppConfigLocal);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
@@ -197,7 +197,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
         .then((registrations) =>
           Promise.all(registrations.map((reg) => reg.unregister()))
         )
-        .catch(() => {});
+        .catch(() => { });
 
       if ('caches' in window) {
         caches
@@ -209,7 +209,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
                 .map((k) => caches.delete(k))
             )
           )
-          .catch(() => {});
+          .catch(() => { });
       }
     }
   }, [config.enable_pwa_offline]);

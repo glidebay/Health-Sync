@@ -2593,8 +2593,11 @@ export function saveAppConfigLocal(config: AppConfig, clinicId?: string, locatio
     if (typeof sanitized.rx_template_url === 'string' && sanitized.rx_template_url.length > 50000) {
       delete sanitized.rx_template_url;
     }
-    if (typeof sanitized.logo_url === 'string' && sanitized.logo_url.length > 50000) {
+    if (typeof sanitized.logo_url === 'string' && sanitized.logo_url.length > 500000) {
       delete sanitized.logo_url;
+    }
+    if (typeof sanitized.branch_logo_url === 'string' && sanitized.branch_logo_url.length > 500000) {
+      delete sanitized.branch_logo_url;
     }
     localStorage.setItem(key, JSON.stringify(sanitized));
   } catch {}
@@ -2626,7 +2629,7 @@ export async function fetchAppConfigDb(clinicId?: string, locationId?: string): 
     if (activeLocId) {
       const { data } = await supabase
         .from('clinic_locations')
-        .select('branch_name, phone, address, landmark, daily_quota, slot_duration_mins, pad_template_url, rx_calibrations, is_custom_pad_active, print_bg_graphic, rx_footer_text')
+        .select('branch_name, phone, address, landmark, logo_url, daily_quota, slot_duration_mins, pad_template_url, rx_calibrations, is_custom_pad_active, print_bg_graphic, rx_footer_text')
         .eq('id', activeLocId)
         .maybeSingle();
       locData = data;
@@ -2712,6 +2715,7 @@ export async function fetchAppConfigDb(clinicId?: string, locationId?: string): 
       merged.branch_phone = locData.phone || '';
       merged.branch_address = locData.address || '';
       merged.branch_landmark = locData.landmark || '';
+      merged.branch_logo_url = locData.logo_url || '';
       if (locData.daily_quota !== null && locData.daily_quota !== undefined) {
         merged.daily_quota = locData.daily_quota;
       }

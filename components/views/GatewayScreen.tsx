@@ -809,9 +809,9 @@ export function GatewayScreen({
           .gw-author-role { font-size: 10.5px; }
           .gw-arrows { gap: 8px; }
           .gw-arrow-btn { width: 32px; height: 32px; border-width: 1px; }
-          .gw-form-pane { padding: 0 8px; align-items: flex-start; }
+          .gw-form-pane { padding: 4px 8px 16px; align-items: flex-start; overflow-y: auto; }
           .gw-form-col { width: 100%; }
-          .gw-brand { font-size: 18px; }
+          .gw-brand { font-size: 18px; gap: 10px; }
           .gw-heading { margin-top: 12px; font-size: 20px; }
           .gw-subline { font-size: 13px; margin-top: 4px; }
           .gw-grid {
@@ -943,7 +943,7 @@ export function GatewayScreen({
               <img
                 src="/images/healthsync-logo.png"
                 alt="HealthSync Logo"
-                className="w-15 h-15 sm:w-15 sm:h-15 object-contain flex-shrink-0"
+                className="w-10 h-10 sm:w-12 sm:h-12 object-contain flex-shrink-0"
               />
               <span>HealthSync</span>
             </div>

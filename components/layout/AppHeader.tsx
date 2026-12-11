@@ -7,6 +7,7 @@ import { NavSection, Patient, InventoryItem } from '@/types';
 import { DbClinicLocation } from '@/types/database';
 import { GlobalPatientSearch } from '@/components/common/GlobalPatientSearch';
 import { GlobalAnalyticsSearch } from '@/components/common/GlobalAnalyticsSearch';
+import { useClinic } from '@/context/ClinicContext';
 
 interface AppHeaderProps {
   isMobile: boolean;
@@ -55,9 +56,37 @@ export function AppHeader({
   onSelectLocation,
   isAdmin = false,
 }: AppHeaderProps) {
+  const { config } = useClinic();
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
   const [isBranchMenuOpen, setIsBranchMenuOpen] = useState(false);
   const branchMenuRef = useRef<HTMLDivElement>(null);
+
+  const normalizeLogo = (val?: string | null) => {
+    const v = (val || '').trim();
+    if (!v || v === '/assets/logo.png') return '';
+    if (v.startsWith('http://') || v.startsWith('https://') || v.startsWith('/') || v.startsWith('data:image/')) {
+      return v;
+    }
+    return '';
+  };
+
+  const clinicNameForMatch = currentLocation?.clinic_name || '';
+  const isConfigSyncedToClinic =
+    !clinicNameForMatch ||
+    !config.clinic_name ||
+    config.clinic_name === 'HealthSync Clinic' ||
+    config.clinic_name.trim().toLowerCase() === clinicNameForMatch.trim().toLowerCase();
+
+  const mobileLogoUrl =
+    (isConfigSyncedToClinic ? normalizeLogo(config.branch_logo_url) : '') ||
+    (isConfigSyncedToClinic ? normalizeLogo(config.logo_url) : '') ||
+    normalizeLogo(currentLocation?.logo_url) ||
+    '/images/healthsync-logo.png';
+
+  const mobileClinicTitle =
+    (clinicNameForMatch && clinicNameForMatch.trim()) ||
+    (config.clinic_name && config.clinic_name !== 'HealthSync Clinic' ? config.clinic_name.trim() : '') ||
+    'HealthSync';
   const isAnalytics = activeSection === 'analytics';
   const hideSearch =
     activeSection === 'settings' ||
@@ -153,48 +182,113 @@ export function AppHeader({
             )}
 
             {isMobile ? (
-              <div className="flex items-center space-x-2 flex-shrink-0">
-                <div className="w-9 h-9 rounded-xl bg-white border border-blue-100 p-1 flex items-center justify-center flex-shrink-0 overflow-hidden">
+              <div className="flex items-center space-x-2.5 min-w-0 flex-1 pr-1">
+                <div className="w-9 h-9 rounded-xl bg-white border border-blue-100 p-1 flex items-center justify-center flex-shrink-0 overflow-hidden shadow-2xs">
                   <img
-                    src="/images/healthsync-logo.png"
-                    alt="HealthSync Logo"
+                    key={mobileLogoUrl}
+                    src={mobileLogoUrl}
+                    alt={`${mobileClinicTitle} Logo`}
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.src.endsWith('/images/healthsync-logo.png')) {
+                        img.src = '/images/healthsync-logo.png';
+                      }
+                    }}
                     className="w-full h-full object-contain"
                   />
                 </div>
-                <span className="text-sm font-bold text-[#16191E] whitespace-nowrap">
-                  {activeSectionLabel}
-                </span>
+                <div className="flex flex-col min-w-0 flex-1">
+                  <span className="text-sm font-bold text-[#16191E] truncate leading-tight">
+                    {activeSectionLabel}
+                  </span>
+                  <span className="text-[10px] font-semibold text-[#8A909D] truncate leading-tight">
+                    {mobileClinicTitle}
+                    {isAdmin && branchName ? ` · ${branchName}` : ''}
+                  </span>
+                </div>
+                {isAdmin && branchName && clinicLocations.length > 0 && (
+                  <div className="relative flex-shrink-0" ref={branchMenuRef}>
+                    <button
+                      type="button"
+                      onClick={() => setIsBranchMenuOpen((prev) => !prev)}
+                      className="w-7 h-7 rounded-lg bg-blue-50/90 border border-blue-200/80 text-[#2563EB] flex items-center justify-center cursor-pointer"
+                      title={`Switch branch (Active: ${branchName})`}
+                    >
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          isBranchMenuOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {isBranchMenuOpen && (
+                      <div className="absolute left-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50">
+                        <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Clinic Branches
+                          </span>
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-100">
+                            Admin Access
+                          </span>
+                        </div>
+                        <div className="max-h-60 overflow-y-auto py-1 divide-y divide-slate-50">
+                          {clinicLocations.map((loc) => {
+                            const isCurrent =
+                              currentLocation?.id === loc.id || loc.branch_name === branchName;
+                            return (
+                              <button
+                                key={loc.id}
+                                type="button"
+                                onClick={() => {
+                                  onSelectLocation?.(loc);
+                                  setIsBranchMenuOpen(false);
+                                }}
+                                className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between text-xs transition cursor-pointer ${
+                                  isCurrent
+                                    ? 'bg-blue-50/80 text-blue-700 font-bold'
+                                    : 'text-slate-700 hover:bg-slate-50 font-medium'
+                                }`}
+                              >
+                                <span className="truncate pr-2 font-semibold text-slate-800">
+                                  {loc.branch_name}
+                                </span>
+                                {isCurrent && (
+                                  <Check className="w-4 h-4 text-blue-600 stroke-[2.5] flex-shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="relative flex items-center space-x-2.5 flex-shrink-0">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#8A909D] whitespace-nowrap">
                   CLMS Worklist
                 </span>
-                {branchName && (
+                {isAdmin && branchName && (
                   <div className="relative" ref={branchMenuRef}>
                     <button
                       type="button"
                       onClick={() => {
-                        if (isAdmin && clinicLocations.length > 1) {
+                        if (clinicLocations.length > 0) {
                           setIsBranchMenuOpen((prev) => !prev);
                         }
                       }}
                       className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50/90 text-[#2563EB] border border-blue-200/80 shadow-2xs select-none transition ${
-                        isAdmin && clinicLocations.length > 1
+                        clinicLocations.length > 0
                           ? 'hover:bg-blue-100/90 hover:border-blue-300 cursor-pointer'
                           : 'cursor-default'
                       }`}
-                      title={
-                        isAdmin && clinicLocations.length > 1
-                          ? `Switch branch (Active: ${branchName})`
-                          : `Branch: ${branchName}`
-                      }
+                      title={`Switch branch (Active: ${branchName})`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] animate-pulse flex-shrink-0" />
-                      <span className="truncate max-w-[150px] sm:max-w-[210px]">
+                      <span className="truncate max-w-[180px] sm:max-w-[260px]">
                         {branchName} {branchCode ? `(${branchCode})` : ''}
                       </span>
-                      {isAdmin && clinicLocations.length > 1 && (
+                      {clinicLocations.length > 0 && (
                         <ChevronDown
                           className={`w-3 h-3 text-[#2563EB] transition-transform duration-200 flex-shrink-0 ${
                             isBranchMenuOpen ? 'rotate-180' : ''
