@@ -22,14 +22,30 @@ import {
   Pill,
   Pencil,
   RefreshCw,
+  ClipboardList,
+  PackageCheck,
+  RotateCcw,
+  Printer,
+  MessageSquare,
 } from 'lucide-react';
 import { InventoryItem } from '@/types';
-import { MedicineMaster, DosageForm, Supplier } from '@/types/medicine';
+import {
+  MedicineMaster,
+  DosageForm,
+  Supplier,
+  PurchaseOrder,
+  PurchaseGRN,
+  PurchaseReturn,
+  POStatus,
+} from '@/types/medicine';
 import { NumberedPagination } from '@/components/ui/pagination';
 import { MedicineDetailsModal } from '@/components/inventory/MedicineDetailsModal';
 import { EditMedicineModal } from '@/components/inventory/EditMedicineModal';
 import { MedicineCsvImportModal } from '@/components/inventory/MedicineCsvImportModal';
 import { SupplierFormModal } from '@/components/inventory/SupplierFormModal';
+import { CreatePurchaseOrderModal } from '@/components/inventory/CreatePurchaseOrderModal';
+import { ReceiveGrnModal } from '@/components/inventory/ReceiveGrnModal';
+import { PurchaseReturnModal } from '@/components/inventory/PurchaseReturnModal';
 import { AnimatedCounter } from '@/components/common/AnimatedCounter';
 import { EcgActionLoader } from '@/components/loading/EcgActionLoader';
 import { staggerContainer, fadeScale } from '@/lib/constants';
@@ -41,6 +57,10 @@ import {
   addMedicineWithInitialBatch,
   recordStockAdjustment,
   convertMasterToInventoryItems,
+  fetchPurchaseOrders,
+  updatePurchaseOrderStatus,
+  fetchPurchaseGrns,
+  fetchPurchaseReturns,
 } from '@/lib/medicineService';
 import { supabase } from '@/lib/supabaseClient';
 
@@ -125,6 +145,29 @@ export function InventoryView({
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
   const [selectedSupplierForModal, setSelectedSupplierForModal] = useState<Supplier | null>(null);
 
+  // EcoGreen-style PO / Shortbook / GRN / Return state
+  const [activeInventoryTab, setActiveInventoryTab] = useState<'directory' | 'shortbook' | 'purchase_orders'>('directory');
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [purchaseGrns, setPurchaseGrns] = useState<PurchaseGRN[]>([]);
+  const [purchaseReturns, setPurchaseReturns] = useState<PurchaseReturn[]>([]);
+  const [poStatusFilter, setPoStatusFilter] = useState<POStatus | 'all'>('all');
+  const [poSubTab, setPoSubTab] = useState<'orders' | 'grns' | 'returns'>('orders');
+  const [poSearch, setPoSearch] = useState<string>('');
+  const [expandedPoId, setExpandedPoId] = useState<string | null>(null);
+  const [expandedGrnId, setExpandedGrnId] = useState<string | null>(null);
+  const [selectedShortbookIds, setSelectedShortbookIds] = useState<string[]>([]);
+  const [isCreatePoOpen, setIsCreatePoOpen] = useState(false);
+  const [poInitialMeds, setPoInitialMeds] = useState<MedicineMaster[]>([]);
+  const [grnTargetPo, setGrnTargetPo] = useState<PurchaseOrder | null>(null);
+  const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
+
+  const effectiveClinicId =
+    clinicId ||
+    (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_clinic_id') || '' : '');
+  const effectiveLocationId =
+    locationId ||
+    (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_location_id') || '' : '');
+
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [stockStatusFilter, setStockStatusFilter] = useState<string>('All');
   const [expiryStatusFilter, setExpiryStatusFilter] = useState<string>('All');
@@ -161,7 +204,7 @@ export function InventoryView({
   const loadData = async (silent = false) => {
     if (!silent) setLoadingMeds(true);
     try {
-      const [data, sups] = await Promise.all([
+      const [data, sups, pos, grns, rets] = await Promise.all([
         fetchMedicinesMaster(
           (chunkMeds, totalCount) => {
             setMedicines(chunkMeds);
@@ -175,9 +218,15 @@ export function InventoryView({
           locationId
         ),
         fetchSuppliers(),
+        fetchPurchaseOrders(effectiveClinicId, effectiveLocationId),
+        fetchPurchaseGrns(effectiveClinicId, effectiveLocationId),
+        fetchPurchaseReturns(effectiveClinicId, effectiveLocationId),
       ]);
       setMedicines(data);
       setSuppliersList(sups);
+      setPurchaseOrders(pos);
+      setPurchaseGrns(grns);
+      setPurchaseReturns(rets);
       setSyncingChunks(false);
       if (onInventorySync) {
         onInventorySync(convertMasterToInventoryItems(data));
@@ -202,6 +251,15 @@ export function InventoryView({
         loadData(true);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'suppliers' }, () => {
+        loadData(true);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_orders' }, () => {
+        loadData(true);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_grns' }, () => {
+        loadData(true);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_returns' }, () => {
         loadData(true);
       })
       .subscribe();
@@ -251,6 +309,97 @@ export function InventoryView({
   const outOfStockCount = medicines.filter((m) => m.stockStatus === 'Out of Stock').length;
   const nearExpiryCount = medicines.filter((m) => m.expiryStatus === 'Near Expiry').length;
   const expiredCount = medicines.filter((m) => m.expiryStatus === 'Expired').length;
+
+  const shortbookMedicines = useMemo(() => {
+    return medicines.filter(
+      (m) =>
+        m.totalStock <= (m.minimumStockLevel || defaultReorderThreshold) ||
+        m.stockStatus === 'Low Stock' ||
+        m.stockStatus === 'Out of Stock'
+    );
+  }, [medicines, defaultReorderThreshold]);
+
+  const filteredPurchaseOrders = useMemo(() => {
+    const q = poSearch.trim().toLowerCase();
+    return purchaseOrders.filter((po) => {
+      if (poStatusFilter !== 'all' && po.status !== poStatusFilter) return false;
+      if (!q) return true;
+      return (
+        po.poNumber.toLowerCase().includes(q) ||
+        po.supplierName.toLowerCase().includes(q) ||
+        po.items.some((it) => it.medicineName.toLowerCase().includes(q))
+      );
+    });
+  }, [purchaseOrders, poStatusFilter, poSearch]);
+
+  const filteredGrns = useMemo(() => {
+    const q = poSearch.trim().toLowerCase();
+    if (!q) return purchaseGrns;
+    return purchaseGrns.filter(
+      (g) =>
+        g.grnNumber.toLowerCase().includes(q) ||
+        g.supplierName.toLowerCase().includes(q) ||
+        (g.supplierInvoiceNo || '').toLowerCase().includes(q)
+    );
+  }, [purchaseGrns, poSearch]);
+
+  const filteredReturns = useMemo(() => {
+    const q = poSearch.trim().toLowerCase();
+    if (!q) return purchaseReturns;
+    return purchaseReturns.filter(
+      (r) =>
+        r.returnNumber.toLowerCase().includes(q) ||
+        r.medicineName.toLowerCase().includes(q) ||
+        r.batchNumber.toLowerCase().includes(q) ||
+        r.supplierName.toLowerCase().includes(q)
+    );
+  }, [purchaseReturns, poSearch]);
+
+  const handleSharePoWhatsapp = (po: PurchaseOrder) => {
+    const lines = po.items
+      .map(
+        (it, i) =>
+          `${i + 1}. ${it.medicineName} - ${it.orderedQty} ${it.unitPack}${it.freeQty > 0 ? ` (+${it.freeQty} free)` : ''}`
+      )
+      .join('\n');
+    const text = `*Purchase Order: ${po.poNumber}*\nDate: ${po.poDate}\nSupplier: ${po.supplierName}\n${branchName ? `Branch: ${branchName}\n` : ''}\n*Items:*\n${lines}\n\n*Est. Total:* ${currencySymbol}${po.totalAmount.toFixed(2)}${po.notes ? `\nNotes: ${po.notes}` : ''}`;
+    const phoneDigits = (po.supplierPhone || '').replace(/\D/g, '');
+    const waUrl = phoneDigits
+      ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handlePrintPo = (po: PurchaseOrder) => {
+    const w = window.open('', '_blank', 'width=860,height=700');
+    if (!w) return;
+    const rowsHtml = po.items
+      .map(
+        (it, i) => `<tr>
+          <td style="padding:6px;border-bottom:1px solid #e2e8f0;">${i + 1}</td>
+          <td style="padding:6px;border-bottom:1px solid #e2e8f0;">${it.medicineName}</td>
+          <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;">${it.orderedQty} ${it.unitPack}</td>
+          <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;">${it.freeQty}</td>
+          <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${currencySymbol}${it.ptr.toFixed(2)}</td>
+          <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center;">${it.gstPct}%</td>
+          <td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${currencySymbol}${it.lineTotal.toFixed(2)}</td>
+        </tr>`
+      )
+      .join('');
+    w.document.write(`<!doctype html><html><head><title>${po.poNumber}</title></head><body style="font-family:system-ui,sans-serif;padding:28px;color:#0f172a;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:12px;">
+        <div><h2 style="margin:0;">PURCHASE ORDER</h2><p style="margin:4px 0 0;color:#475569;font-size:13px;">${config.clinic_name || 'HealthSync Clinic'}${branchName ? ` · ${branchName}` : ''}</p></div>
+        <div style="text-align:right;font-size:13px;"><strong>${po.poNumber}</strong><br/>Date: ${po.poDate}<br/>Status: ${po.status.toUpperCase()}</div>
+      </div>
+      <div style="margin:16px 0;font-size:13px;"><strong>To Supplier:</strong> ${po.supplierName}${po.supplierGstin ? ` (GSTIN: ${po.supplierGstin})` : ''}${po.supplierPhone ? ` · ${po.supplierPhone}` : ''}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:8px 6px;">#</th><th style="padding:8px 6px;">Medicine</th><th style="padding:8px 6px;text-align:center;">Qty</th><th style="padding:8px 6px;text-align:center;">Free</th><th style="padding:8px 6px;text-align:right;">PTR</th><th style="padding:8px 6px;text-align:center;">GST</th><th style="padding:8px 6px;text-align:right;">Total</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      <div style="margin-top:16px;text-align:right;font-size:14px;"><strong>Grand Total: ${currencySymbol}${po.totalAmount.toFixed(2)}</strong></div>
+      <script>window.print();</script></body></html>`);
+    w.document.close();
+  };
 
   const filteredMedicines = useMemo(() => {
     const q = internalSearch.trim().toLowerCase();
@@ -948,6 +1097,495 @@ export function InventoryView({
       </AnimatePresence>
 
       <div className="relative space-y-5">
+        {/* Inventory Module Tabs */}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="inline-flex items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#ECEEF2] shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setActiveInventoryTab('directory')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                activeInventoryTab === 'directory'
+                  ? 'bg-[#2563EB] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Medicine Directory ({medicines.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveInventoryTab('shortbook')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                activeInventoryTab === 'shortbook'
+                  ? 'bg-[#2563EB] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <span>Low-Stock Shortbook</span>
+              {shortbookMedicines.length > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                    activeInventoryTab === 'shortbook'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {shortbookMedicines.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveInventoryTab('purchase_orders')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                activeInventoryTab === 'purchase_orders'
+                  ? 'bg-[#2563EB] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Purchase Orders &amp; GRN ({purchaseOrders.length})</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsReturnModalOpen(true)}
+              className="px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Return Stock</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPoInitialMeds([]);
+                setIsCreatePoOpen(true);
+              }}
+              className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Purchase Order</span>
+            </button>
+          </div>
+        </div>
+
+        {activeInventoryTab === 'shortbook' && (
+          <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-2xs p-6 sm:p-8 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-[#16191E]">
+                  Low-Stock Shortbook (Reorder Suggestions)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Select medicines at or below reorder threshold ({defaultReorderThreshold} units default) to generate a Purchase Order.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={selectedShortbookIds.length === 0}
+                onClick={() => {
+                  const chosen = shortbookMedicines.filter((m) => selectedShortbookIds.includes(m.id));
+                  setPoInitialMeds(chosen);
+                  setIsCreatePoOpen(true);
+                }}
+                className="px-4 py-2 rounded-full bg-[#2563EB] hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ClipboardList className="w-3.5 h-3.5" />
+                <span>Create PO ({selectedShortbookIds.length} Selected)</span>
+              </button>
+            </div>
+
+            {shortbookMedicines.length === 0 ? (
+              <div className="border-y border-slate-200/80 py-10 text-center text-xs text-slate-400">
+                All medicines are above reorder thresholds.
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-200/80 border-y border-slate-200/80">
+                {shortbookMedicines.map((m) => {
+                  const checked = selectedShortbookIds.includes(m.id);
+                  return (
+                    <li key={m.id} className="py-3.5 flex items-center justify-between gap-4">
+                      <label className="flex items-center gap-3 min-w-0 cursor-pointer flex-1">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setSelectedShortbookIds((prev) =>
+                              e.target.checked ? [...prev, m.id] : prev.filter((id) => id !== m.id)
+                            );
+                          }}
+                          className="rounded border-slate-300"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[#16191E] truncate">{m.brandName}</div>
+                          <div className="text-xs text-slate-500 truncate">{m.genericName}</div>
+                        </div>
+                      </label>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full tabular-nums">
+                          {m.totalStock} / {m.minimumStockLevel || defaultReorderThreshold} {m.unit}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPoInitialMeds([m]);
+                            setIsCreatePoOpen(true);
+                          }}
+                          className="px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-[#2563EB] hover:text-white text-xs font-medium text-slate-700 transition cursor-pointer"
+                        >
+                          Quick PO
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {activeInventoryTab === 'purchase_orders' && (
+          <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-2xs p-6 sm:p-8 space-y-5">
+            {/* Compact Header + Sub-tabs + Search */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+              <div className="inline-flex items-center gap-1 bg-slate-100/80 p-1 rounded-xl self-start">
+                <button
+                  type="button"
+                  onClick={() => setPoSubTab('orders')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    poSubTab === 'orders'
+                      ? 'bg-white text-[#16191E] shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Orders ({purchaseOrders.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPoSubTab('grns')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    poSubTab === 'grns'
+                      ? 'bg-white text-[#16191E] shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Received GRNs ({purchaseGrns.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPoSubTab('returns')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    poSubTab === 'returns'
+                      ? 'bg-white text-[#16191E] shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Returns ({purchaseReturns.length})
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="relative w-full sm:w-60">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={poSearch}
+                    onChange={(e) => setPoSearch(e.target.value)}
+                    placeholder="Search PO, GRN, supplier, item..."
+                    className="w-full h-9 pl-9 pr-3 rounded-xl border border-[#ECEEF2] bg-slate-50/70 text-xs outline-none focus:border-slate-400 focus:bg-white"
+                  />
+                </div>
+                {poSubTab === 'orders' && (
+                  <select
+                    value={poStatusFilter}
+                    onChange={(e) => setPoStatusFilter(e.target.value as POStatus | 'all')}
+                    className="h-9 px-3 rounded-xl border border-[#ECEEF2] bg-slate-50/70 text-xs font-medium text-slate-700 outline-none cursor-pointer"
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="draft">Draft</option>
+                    <option value="ordered">Ordered</option>
+                    <option value="partially_received">Partially Received</option>
+                    <option value="received">Received</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                )}
+              </div>
+            </div>
+
+            {/* Sub-tab 1: Purchase Orders */}
+            {poSubTab === 'orders' && (
+              filteredPurchaseOrders.length === 0 ? (
+                <div className="border-y border-slate-200/80 py-10 text-center text-xs text-slate-400">
+                  No purchase orders match your filter. Click &ldquo;New Purchase Order&rdquo; to create one.
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-200/80 border-y border-slate-200/80">
+                  {filteredPurchaseOrders.map((po) => {
+                    const canReceive = po.status === 'ordered' || po.status === 'partially_received';
+                    const isExpanded = expandedPoId === po.id;
+                    return (
+                      <li key={po.id} className="py-4 space-y-3">
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                          <div
+                            onClick={() => setExpandedPoId(isExpanded ? null : po.id)}
+                            className="space-y-1 min-w-0 cursor-pointer group"
+                          >
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-bold text-[#16191E] group-hover:text-[#2563EB] tabular-nums transition-colors">
+                                {po.poNumber}
+                              </span>
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
+                                  po.status === 'received'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : po.status === 'partially_received'
+                                      ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                      : po.status === 'ordered'
+                                        ? 'bg-blue-50 text-[#2563EB] border border-blue-200'
+                                        : po.status === 'cancelled'
+                                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                          : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                }`}
+                              >
+                                {po.status.replace('_', ' ')}
+                              </span>
+                              <span className="text-xs font-semibold text-slate-800 tabular-nums">
+                                {currencySymbol}{po.totalAmount.toFixed(2)}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                              {po.supplierName} • {po.items.length} item(s) • {po.poDate}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 flex-wrap shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedPoId(isExpanded ? null : po.id)}
+                              className="h-8 px-3 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                              />
+                              <span>{isExpanded ? 'Hide' : 'Items'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePrintPo(po)}
+                              className="h-8 px-3 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Printer className="w-3 h-3" />
+                              <span>Print</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSharePoWhatsapp(po)}
+                              className="h-8 px-3 rounded-full border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-medium text-emerald-700 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>WhatsApp</span>
+                            </button>
+                            {po.status === 'draft' && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await updatePurchaseOrderStatus(po.id, 'ordered');
+                                  await loadData(true);
+                                }}
+                                className="h-8 px-3.5 rounded-full bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                              >
+                                Mark Ordered
+                              </button>
+                            )}
+                            {canReceive && (
+                              <button
+                                type="button"
+                                onClick={() => setGrnTargetPo(po)}
+                                className="h-8 px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <PackageCheck className="w-3.5 h-3.5" />
+                                <span>Receive GRN</span>
+                              </button>
+                            )}
+                            {(po.status === 'draft' || po.status === 'ordered') && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await updatePurchaseOrderStatus(po.id, 'cancelled');
+                                  await loadData(true);
+                                }}
+                                className="h-8 px-3 rounded-full border border-rose-200 bg-white hover:bg-rose-50 text-xs font-medium text-rose-600 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isExpanded && po.items.length > 0 && (
+                          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 overflow-x-auto">
+                            <table className="w-full text-xs">
+                              <thead className="text-[10px] text-slate-400 uppercase">
+                                <tr>
+                                  <th className="text-left pb-1.5 font-semibold">Medicine</th>
+                                  <th className="text-center pb-1.5 font-semibold">Ordered</th>
+                                  <th className="text-center pb-1.5 font-semibold">Received</th>
+                                  <th className="text-right pb-1.5 font-semibold">PTR</th>
+                                  <th className="text-right pb-1.5 font-semibold">Total</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200/60">
+                                {po.items.map((it) => (
+                                  <tr key={it.id}>
+                                    <td className="py-1.5 font-medium text-slate-800">{it.medicineName}</td>
+                                    <td className="py-1.5 text-center tabular-nums text-slate-600">
+                                      {it.orderedQty} {it.unitPack}{it.freeQty > 0 ? ` (+${it.freeQty})` : ''}
+                                    </td>
+                                    <td className="py-1.5 text-center tabular-nums text-emerald-700 font-medium">
+                                      {it.receivedQty}
+                                    </td>
+                                    <td className="py-1.5 text-right tabular-nums text-slate-600">
+                                      {currencySymbol}{it.ptr.toFixed(2)}
+                                    </td>
+                                    <td className="py-1.5 text-right tabular-nums font-semibold text-slate-800">
+                                      {currencySymbol}{it.lineTotal.toFixed(2)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            )}
+
+            {/* Sub-tab 2: Received GRNs */}
+            {poSubTab === 'grns' && (
+              filteredGrns.length === 0 ? (
+                <div className="border-y border-slate-200/80 py-10 text-center text-xs text-slate-400">
+                  No goods receipt notes recorded yet.
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-200/80 border-y border-slate-200/80">
+                  {filteredGrns.map((g) => {
+                    const isExpanded = expandedGrnId === g.id;
+                    return (
+                      <li key={g.id} className="py-3.5 space-y-2.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                          <div
+                            onClick={() => setExpandedGrnId(isExpanded ? null : g.id)}
+                            className="cursor-pointer space-y-0.5"
+                          >
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-bold text-[#16191E] tabular-nums">{g.grnNumber}</span>
+                              <span className="uppercase text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                {g.paymentMode} · {g.paymentStatus}
+                              </span>
+                              <span className="font-semibold text-slate-800 tabular-nums">
+                                {currencySymbol}{g.totalAmount.toFixed(2)}
+                              </span>
+                            </div>
+                            <p className="text-slate-500">
+                              {g.supplierName}
+                              {g.supplierInvoiceNo ? ` • Inv: ${g.supplierInvoiceNo}` : ''}
+                              {` • ${g.receivedDate}`}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setExpandedGrnId(isExpanded ? null : g.id)}
+                            className="h-8 px-3 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium text-slate-700 inline-flex items-center gap-1 self-start sm:self-auto cursor-pointer"
+                          >
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                            />
+                            <span>{isExpanded ? 'Hide Batches' : `Batches (${g.items?.length || 0})`}</span>
+                          </button>
+                        </div>
+
+                        {isExpanded && g.items && g.items.length > 0 && (
+                          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 overflow-x-auto">
+                            <table className="w-full text-xs">
+                              <thead className="text-[10px] text-slate-400 uppercase">
+                                <tr>
+                                  <th className="text-left pb-1.5 font-semibold">Medicine</th>
+                                  <th className="text-left pb-1.5 font-semibold">Batch</th>
+                                  <th className="text-left pb-1.5 font-semibold">Expiry</th>
+                                  <th className="text-center pb-1.5 font-semibold">Rec (+Free)</th>
+                                  <th className="text-right pb-1.5 font-semibold">MRP</th>
+                                  <th className="text-right pb-1.5 font-semibold">Total</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200/60">
+                                {g.items.map((it) => (
+                                  <tr key={it.id}>
+                                    <td className="py-1.5 font-medium text-slate-800">{it.medicineName}</td>
+                                    <td className="py-1.5 text-slate-600">{it.batchNumber}</td>
+                                    <td className="py-1.5 text-slate-600 tabular-nums">{it.expiryDate}</td>
+                                    <td className="py-1.5 text-center tabular-nums text-emerald-700 font-medium">
+                                      {it.receivedQty}{it.freeQty > 0 ? ` (+${it.freeQty})` : ''}
+                                    </td>
+                                    <td className="py-1.5 text-right tabular-nums text-slate-600">
+                                      {currencySymbol}{it.mrp.toFixed(2)}
+                                    </td>
+                                    <td className="py-1.5 text-right tabular-nums font-semibold text-slate-800">
+                                      {currencySymbol}{it.lineTotal.toFixed(2)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            )}
+
+            {/* Sub-tab 3: Purchase Returns */}
+            {poSubTab === 'returns' && (
+              filteredReturns.length === 0 ? (
+                <div className="border-y border-slate-200/80 py-10 text-center text-xs text-slate-400">
+                  No purchase returns recorded yet.
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-200/80 border-y border-slate-200/80">
+                  {filteredReturns.map((r) => (
+                    <li key={r.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-[#16191E] tabular-nums">{r.returnNumber}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase bg-amber-50 text-amber-800 border border-amber-200">
+                            {r.returnReason.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <p className="text-slate-500 mt-0.5">
+                          <span className="font-medium text-slate-700">{r.medicineName}</span> • Batch: {r.batchNumber} • {r.supplierName}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-rose-700 font-semibold tabular-nums">-{r.returnQty} qty</span>
+                        <span className="font-semibold text-slate-800 tabular-nums">
+                          {currencySymbol}{r.creditAmount.toFixed(2)}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )
+            )}
+          </div>
+        )}
+
+        {activeInventoryTab === 'directory' && (
         <div className="bg-white rounded-2xl border border-[#ECEEF2] shadow-2xs p-6 sm:p-8 overflow-hidden space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -1191,6 +1829,7 @@ export function InventoryView({
             itemName="medicines"
           />
         </div>
+        )}
       </div>
 
       <MedicineDetailsModal
@@ -1234,6 +1873,45 @@ export function InventoryView({
           setSuppliersList((prev) => [savedSup, ...prev.filter((s) => s.id !== savedSup.id)]);
           setAddSupplierId(savedSup.id);
           setAddSupplierName(savedSup.name);
+        }}
+      />
+
+      <CreatePurchaseOrderModal
+        isOpen={isCreatePoOpen}
+        onClose={() => setIsCreatePoOpen(false)}
+        clinicId={effectiveClinicId}
+        locationId={effectiveLocationId}
+        currencySymbol={currencySymbol}
+        medicines={medicines}
+        suppliers={suppliersList}
+        initialMedicines={poInitialMeds}
+        onCreated={async () => {
+          setSelectedShortbookIds([]);
+          setActiveInventoryTab('purchase_orders');
+          await loadData(true);
+        }}
+      />
+
+      <ReceiveGrnModal
+        isOpen={Boolean(grnTargetPo)}
+        onClose={() => setGrnTargetPo(null)}
+        po={grnTargetPo}
+        currencySymbol={currencySymbol}
+        onReceived={async () => {
+          await loadData(true);
+        }}
+      />
+
+      <PurchaseReturnModal
+        isOpen={isReturnModalOpen}
+        onClose={() => setIsReturnModalOpen(false)}
+        clinicId={effectiveClinicId}
+        locationId={effectiveLocationId}
+        currencySymbol={currencySymbol}
+        medicines={medicines}
+        suppliers={suppliersList}
+        onReturned={async () => {
+          await loadData(true);
         }}
       />
     </motion.section>

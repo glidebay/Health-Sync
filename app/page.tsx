@@ -2272,6 +2272,9 @@ function DashboardContent() {
               onFullLogout={handleFullLogout}
               requireDoctorPin={config.require_doctor_pin}
               isAdmin={isDoctorAdmin}
+              clinicName={currentLocation?.clinic_name || undefined}
+              branchName={currentLocation?.branch_name || undefined}
+              clinicLogoUrl={currentLocation?.logo_url || undefined}
             />
           )}
 

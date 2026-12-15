@@ -12,6 +12,14 @@ import {
   CsvParsedRow,
   CsvValidationError,
   CsvImportSummary,
+  POStatus,
+  PurchaseOrder,
+  PurchaseOrderItem,
+  CreatePurchaseOrderPayload,
+  PurchaseGRN,
+  ReceiveGRNPayload,
+  PurchaseReturn,
+  CreatePurchaseReturnPayload,
 } from '@/types/medicine';
 import { InventoryItem } from '@/types';
 
@@ -3275,5 +3283,434 @@ export async function fetchMedicinesPaginated(params: {
       pageSize,
       totalPages: Math.ceil(local.length / pageSize) || 1,
     };
+  }
+}
+
+// ============================================================================
+// PURCHASE ORDERS, GRN & PURCHASE RETURNS (EcoGreen-Style 5-Stage ERP)
+// ============================================================================
+
+function computeLineNumbers(orderedQty: number, ptr: number, discountPct: number, gstPct: number) {
+  const base = Number((Math.max(0, orderedQty) * Math.max(0, ptr)).toFixed(2));
+  const disc = Number((base * (Math.max(0, discountPct) / 100)).toFixed(2));
+  const tax = Number(((base - disc) * (Math.max(0, gstPct) / 100)).toFixed(2));
+  const total = Number((base - disc + tax).toFixed(2));
+  return { base, disc, tax, total };
+}
+
+export async function fetchPurchaseOrders(
+  clinicId?: string,
+  locationId?: string,
+  status?: POStatus | 'all'
+): Promise<PurchaseOrder[]> {
+  if (!clinicId || !isValidUuid(clinicId)) return [];
+  try {
+    let query = supabase
+      .from('purchase_orders')
+      .select('*, items:purchase_order_items(*)')
+      .eq('clinic_id', clinicId)
+      .order('created_at', { ascending: false });
+
+    if (locationId) {
+      query = query.eq('location_id', locationId);
+    }
+    if (status && status !== 'all') {
+      query = query.eq('status', status);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      console.warn('fetchPurchaseOrders warning:', error.message);
+      return [];
+    }
+
+    return (data || []).map((row: any): PurchaseOrder => ({
+      id: row.id,
+      clinicId: row.clinic_id,
+      locationId: row.location_id,
+      poNumber: row.po_number,
+      supplierId: row.supplier_id || undefined,
+      supplierName: row.supplier_name || 'Supplier',
+      supplierGstin: row.supplier_gstin || undefined,
+      supplierPhone: row.supplier_phone || undefined,
+      poDate: row.po_date,
+      expectedDeliveryDate: row.expected_delivery_date || undefined,
+      status: row.status as POStatus,
+      subtotal: Number(row.subtotal) || 0,
+      discountAmount: Number(row.discount_amount) || 0,
+      taxAmount: Number(row.tax_amount) || 0,
+      totalAmount: Number(row.total_amount) || 0,
+      notes: row.notes || undefined,
+      createdBy: row.created_by || undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      items: Array.isArray(row.items)
+        ? row.items.map((it: any): PurchaseOrderItem => ({
+            id: it.id,
+            purchaseOrderId: it.purchase_order_id,
+            clinicId: it.clinic_id,
+            locationId: it.location_id,
+            medicineId: it.medicine_id || undefined,
+            medicineName: it.medicine_name,
+            unitPack: it.unit_pack || 'Strips',
+            orderedQty: Number(it.ordered_qty) || 0,
+            freeQty: Number(it.free_qty) || 0,
+            receivedQty: Number(it.received_qty) || 0,
+            receivedFreeQty: Number(it.received_free_qty) || 0,
+            ptr: Number(it.ptr) || 0,
+            discountPct: Number(it.discount_pct) || 0,
+            gstPct: Number(it.gst_pct) || 0,
+            lineTotal: Number(it.line_total) || 0,
+            createdAt: it.created_at,
+          }))
+        : [],
+    }));
+  } catch (err) {
+    console.warn('fetchPurchaseOrders error:', err);
+    return [];
+  }
+}
+
+export async function createPurchaseOrder(
+  payload: CreatePurchaseOrderPayload
+): Promise<{ success: boolean; po?: PurchaseOrder; error?: string }> {
+  if (!payload.clinicId || !isValidUuid(payload.clinicId)) {
+    return { success: false, error: 'Valid clinic ID is required.' };
+  }
+  if (!payload.locationId) {
+    return { success: false, error: 'Branch location ID is required.' };
+  }
+  if (!payload.items || payload.items.length === 0) {
+    return { success: false, error: 'Add at least one medicine line item.' };
+  }
+
+  try {
+    let poNumber = `PO-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
+    try {
+      const { data: numData, error: numErr } = await supabase.rpc('next_pharmacy_doc_number', {
+        p_clinic_id: payload.clinicId,
+        p_prefix: 'PO',
+      });
+      if (!numErr && typeof numData === 'string' && numData.trim()) {
+        poNumber = numData.trim();
+      }
+    } catch {
+      // fallback number already set
+    }
+
+    let subtotal = 0;
+    let discountAmount = 0;
+    let taxAmount = 0;
+    let totalAmount = 0;
+
+    const computedItems = payload.items.map((it) => {
+      const calc = computeLineNumbers(it.orderedQty, it.ptr, it.discountPct, it.gstPct);
+      subtotal += calc.base;
+      discountAmount += calc.disc;
+      taxAmount += calc.tax;
+      totalAmount += calc.total;
+      return { ...it, lineTotal: calc.total };
+    });
+
+    const { data: poRow, error: poErr } = await supabase
+      .from('purchase_orders')
+      .insert({
+        clinic_id: payload.clinicId,
+        location_id: payload.locationId,
+        po_number: poNumber,
+        supplier_id: payload.supplierId ? String(payload.supplierId) : null,
+        supplier_name: payload.supplierName.trim() || 'Supplier',
+        supplier_gstin: payload.supplierGstin?.trim() || null,
+        supplier_phone: payload.supplierPhone?.trim() || null,
+        po_date: payload.poDate,
+        expected_delivery_date: payload.expectedDeliveryDate || null,
+        status: payload.status,
+        subtotal: Number(subtotal.toFixed(2)),
+        discount_amount: Number(discountAmount.toFixed(2)),
+        tax_amount: Number(taxAmount.toFixed(2)),
+        total_amount: Number(totalAmount.toFixed(2)),
+        notes: payload.notes?.trim() || null,
+        created_by: payload.createdBy || null,
+      })
+      .select('*')
+      .single();
+
+    if (poErr || !poRow) {
+      return { success: false, error: poErr?.message || 'Failed to create Purchase Order.' };
+    }
+
+    const itemRows = computedItems.map((it) => ({
+      purchase_order_id: poRow.id,
+      clinic_id: payload.clinicId,
+      location_id: payload.locationId,
+      medicine_id: it.medicineId ? String(it.medicineId) : null,
+      medicine_name: it.medicineName,
+      unit_pack: it.unitPack || 'Strips',
+      ordered_qty: Math.max(1, Math.floor(it.orderedQty)),
+      free_qty: Math.max(0, Math.floor(it.freeQty || 0)),
+      ptr: Number(it.ptr) || 0,
+      discount_pct: Number(it.discountPct) || 0,
+      gst_pct: Number(it.gstPct) || 0,
+      line_total: it.lineTotal,
+    }));
+
+    const { data: insertedItems, error: itemsErr } = await supabase
+      .from('purchase_order_items')
+      .insert(itemRows)
+      .select('*');
+
+    if (itemsErr) {
+      return { success: false, error: itemsErr.message };
+    }
+
+    const po: PurchaseOrder = {
+      id: poRow.id,
+      clinicId: poRow.clinic_id,
+      locationId: poRow.location_id,
+      poNumber: poRow.po_number,
+      supplierId: poRow.supplier_id || undefined,
+      supplierName: poRow.supplier_name,
+      supplierGstin: poRow.supplier_gstin || undefined,
+      supplierPhone: poRow.supplier_phone || undefined,
+      poDate: poRow.po_date,
+      expectedDeliveryDate: poRow.expected_delivery_date || undefined,
+      status: poRow.status as POStatus,
+      subtotal: Number(poRow.subtotal) || 0,
+      discountAmount: Number(poRow.discount_amount) || 0,
+      taxAmount: Number(poRow.tax_amount) || 0,
+      totalAmount: Number(poRow.total_amount) || 0,
+      notes: poRow.notes || undefined,
+      createdBy: poRow.created_by || undefined,
+      createdAt: poRow.created_at,
+      updatedAt: poRow.updated_at,
+      items: (insertedItems || []).map((it: any): PurchaseOrderItem => ({
+        id: it.id,
+        purchaseOrderId: it.purchase_order_id,
+        clinicId: it.clinic_id,
+        locationId: it.location_id,
+        medicineId: it.medicine_id || undefined,
+        medicineName: it.medicine_name,
+        unitPack: it.unit_pack || 'Strips',
+        orderedQty: Number(it.ordered_qty) || 0,
+        freeQty: Number(it.free_qty) || 0,
+        receivedQty: Number(it.received_qty) || 0,
+        receivedFreeQty: Number(it.received_free_qty) || 0,
+        ptr: Number(it.ptr) || 0,
+        discountPct: Number(it.discount_pct) || 0,
+        gstPct: Number(it.gst_pct) || 0,
+        lineTotal: Number(it.line_total) || 0,
+        createdAt: it.created_at,
+      })),
+    };
+
+    return { success: true, po };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Unexpected error creating Purchase Order.' };
+  }
+}
+
+export async function updatePurchaseOrderStatus(
+  poId: string,
+  status: POStatus
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { error } = await supabase
+      .from('purchase_orders')
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq('id', poId);
+
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to update PO status.' };
+  }
+}
+
+export async function receivePurchaseOrderGrn(
+  payload: ReceiveGRNPayload
+): Promise<{
+  success: boolean;
+  grnNumber?: string;
+  poStatus?: POStatus;
+  totalAmount?: number;
+  error?: string;
+}> {
+  try {
+    const { data, error } = await supabase.rpc('receive_purchase_order_grn', {
+      p_clinic_id: payload.clinicId,
+      p_location_id: payload.locationId,
+      p_purchase_order_id: payload.purchaseOrderId,
+      p_supplier_invoice_no: payload.supplierInvoiceNo,
+      p_supplier_invoice_date: payload.supplierInvoiceDate || new Date().toISOString().slice(0, 10),
+      p_payment_mode: payload.paymentMode,
+      p_payment_status: payload.paymentStatus,
+      p_payment_due_date: payload.paymentDueDate || null,
+      p_notes: payload.notes || null,
+      p_received_by: payload.receivedBy || null,
+      p_items: payload.items,
+      p_allow_excess: Boolean(payload.allowExcess),
+    });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    if (!data?.success) {
+      return {
+        success: false,
+        error: data?.error_message || data?.error_code || 'Failed to confirm GRN.',
+      };
+    }
+
+    return {
+      success: true,
+      grnNumber: data.grn_number,
+      poStatus: data.po_status as POStatus,
+      totalAmount: Number(data.total_amount) || 0,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'GRN transaction failed.' };
+  }
+}
+
+export async function fetchPurchaseGrns(
+  clinicId?: string,
+  locationId?: string,
+  poId?: string
+): Promise<PurchaseGRN[]> {
+  if (!clinicId || !isValidUuid(clinicId)) return [];
+  try {
+    let query = supabase
+      .from('purchase_grns')
+      .select('*, items:purchase_grn_items(*)')
+      .eq('clinic_id', clinicId)
+      .order('created_at', { ascending: false });
+
+    if (locationId) query = query.eq('location_id', locationId);
+    if (poId) query = query.eq('purchase_order_id', poId);
+
+    const { data, error } = await query;
+    if (error) return [];
+
+    return (data || []).map((row: any): PurchaseGRN => ({
+      id: row.id,
+      clinicId: row.clinic_id,
+      locationId: row.location_id,
+      purchaseOrderId: row.purchase_order_id || undefined,
+      grnNumber: row.grn_number,
+      supplierId: row.supplier_id || undefined,
+      supplierName: row.supplier_name,
+      supplierInvoiceNo: row.supplier_invoice_no || undefined,
+      supplierInvoiceDate: row.supplier_invoice_date || undefined,
+      receivedDate: row.received_date,
+      paymentMode: row.payment_mode,
+      paymentStatus: row.payment_status,
+      paymentDueDate: row.payment_due_date || undefined,
+      subtotal: Number(row.subtotal) || 0,
+      discountAmount: Number(row.discount_amount) || 0,
+      taxAmount: Number(row.tax_amount) || 0,
+      totalAmount: Number(row.total_amount) || 0,
+      notes: row.notes || undefined,
+      receivedBy: row.received_by || undefined,
+      createdAt: row.created_at,
+      items: Array.isArray(row.items)
+        ? row.items.map((it: any) => ({
+            id: it.id,
+            grnId: it.grn_id,
+            purchaseOrderItemId: it.purchase_order_item_id || undefined,
+            medicineId: it.medicine_id || undefined,
+            medicineName: it.medicine_name,
+            batchNumber: it.batch_number,
+            expiryDate: it.expiry_date,
+            receivedQty: Number(it.received_qty) || 0,
+            freeQty: Number(it.free_qty) || 0,
+            ptr: Number(it.ptr) || 0,
+            discountPct: Number(it.discount_pct) || 0,
+            gstPct: Number(it.gst_pct) || 0,
+            mrp: Number(it.mrp) || 0,
+            sellingPrice: Number(it.selling_price) || 0,
+            lineTotal: Number(it.line_total) || 0,
+            batchId: it.batch_id || undefined,
+          }))
+        : [],
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchPurchaseReturns(
+  clinicId?: string,
+  locationId?: string
+): Promise<PurchaseReturn[]> {
+  if (!clinicId || !isValidUuid(clinicId)) return [];
+  try {
+    let query = supabase
+      .from('purchase_returns')
+      .select('*')
+      .eq('clinic_id', clinicId)
+      .order('created_at', { ascending: false });
+
+    if (locationId) query = query.eq('location_id', locationId);
+
+    const { data, error } = await query;
+    if (error) return [];
+
+    return (data || []).map((row: any): PurchaseReturn => ({
+      id: row.id,
+      clinicId: row.clinic_id,
+      locationId: row.location_id,
+      returnNumber: row.return_number,
+      supplierId: row.supplier_id || undefined,
+      supplierName: row.supplier_name,
+      grnId: row.grn_id || undefined,
+      medicineId: row.medicine_id || undefined,
+      medicineName: row.medicine_name,
+      batchId: row.batch_id || undefined,
+      batchNumber: row.batch_number,
+      returnQty: Number(row.return_qty) || 0,
+      returnReason: row.return_reason,
+      creditAmount: Number(row.credit_amount) || 0,
+      notes: row.notes || undefined,
+      createdBy: row.created_by || undefined,
+      createdAt: row.created_at,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function createPurchaseReturn(
+  payload: CreatePurchaseReturnPayload
+): Promise<{ success: boolean; returnNumber?: string; remainingBatchQty?: number; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('create_purchase_return', {
+      p_clinic_id: payload.clinicId,
+      p_location_id: payload.locationId,
+      p_batch_id: String(payload.batchId || ''),
+      p_return_qty: Number(payload.returnQty) || 0,
+      p_supplier_id: payload.supplierId ? String(payload.supplierId) : null,
+      p_supplier_name: payload.supplierName || 'Supplier',
+      p_grn_id: payload.grnId && isValidUuid(payload.grnId) ? payload.grnId : null,
+      p_return_reason: payload.returnReason || 'expired',
+      p_credit_amount: Number(payload.creditAmount) || 0,
+      p_notes: payload.notes || null,
+      p_created_by: payload.createdBy || null,
+    });
+
+    if (error) return { success: false, error: error.message };
+    if (!data?.success) {
+      return {
+        success: false,
+        error: data?.error_message || data?.error_code || 'Purchase return failed.',
+      };
+    }
+
+    return {
+      success: true,
+      returnNumber: data.return_number,
+      remainingBatchQty: Number(data.remaining_batch_qty) || 0,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Unexpected error creating purchase return.' };
   }
 }

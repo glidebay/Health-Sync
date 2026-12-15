@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Lock, LogOut, ShieldCheck, CheckCircle2, LucideIcon } from 'lucide-react';
 import { NavSection } from '@/types';
 import { navItemVariants } from '@/lib/constants';
+import { useClinic } from '@/context/ClinicContext';
 
 export interface NavItemConfig {
   id: NavSection;
@@ -27,6 +28,9 @@ interface SideMenuProps {
   onFullLogout?: () => void;
   requireDoctorPin?: boolean;
   isAdmin?: boolean;
+  clinicName?: string;
+  branchName?: string;
+  clinicLogoUrl?: string;
 }
 
 export function SideMenu({
@@ -41,7 +45,24 @@ export function SideMenu({
   onFullLogout,
   requireDoctorPin = true,
   isAdmin = false,
+  clinicName,
+  branchName,
+  clinicLogoUrl,
 }: SideMenuProps) {
+  const { config } = useClinic();
+  const displayClinicName =
+    (config.clinic_name && config.clinic_name !== 'HealthSync Clinic' ? config.clinic_name.trim() : '') ||
+    (clinicName && clinicName.trim()) ||
+    'HealthSync';
+  const displayBranchName =
+    (config.branch_name && config.branch_name.trim()) ||
+    (branchName && branchName.trim()) ||
+    'CLMS Pavilion';
+  const displayLogoUrl =
+    (config.branch_logo_url && config.branch_logo_url.trim()) ||
+    (config.logo_url && config.logo_url !== '/assets/logo.png' ? config.logo_url.trim() : '') ||
+    (clinicLogoUrl && clinicLogoUrl.trim()) ||
+    '/images/healthsync-logo.png';
   return (
     <AnimatePresence initial={false}>
       {isOpen && (
@@ -61,22 +82,30 @@ export function SideMenu({
           <div className="w-[260px] min-w-[260px] py-6 px-4.5 flex flex-col justify-between h-full overflow-hidden">
             <div className="flex flex-col space-y-6">
               <motion.div variants={navItemVariants} className="flex items-center justify-between px-1">
-                <div className="flex items-center space-x-3.5">
+                <div className="flex items-center space-x-3 min-w-0 flex-1">
                   <motion.div
                     whileHover={{ scale: 1.08, rotate: 6 }}
                     whileTap={{ scale: 0.95 }}
                     className="w-11 h-11 rounded-2xl bg-white border border-blue-100 p-1 flex items-center justify-center shadow-xs cursor-pointer flex-shrink-0 overflow-hidden"
                   >
                     <img
-                      src="/images/healthsync-logo.png"
-                      alt="HealthSync Logo"
+                      src={displayLogoUrl}
+                      alt={`${displayClinicName} Logo`}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (!img.src.endsWith('/images/healthsync-logo.png')) {
+                          img.src = '/images/healthsync-logo.png';
+                        }
+                      }}
                       className="w-full h-full object-contain"
                     />
                   </motion.div>
-                  <div className="flex flex-col">
-                    <span className="text-xl font-bold tracking-tight text-[#16191E]">HealthSync</span>
-                    <span className="text-[10px] font-bold tracking-wider text-[#8A909D] uppercase -mt-0.5">
-                      CLMS Pavilion
+                  <div className="flex flex-col min-w-0 flex-1">
+                    <span className="text-base font-bold tracking-tight text-[#16191E] truncate">
+                      {displayClinicName}
+                    </span>
+                    <span className="text-[10px] font-bold tracking-wider text-[#8A909D] uppercase leading-tight line-clamp-2 break-words">
+                      {displayBranchName}
                     </span>
                   </div>
                 </div>
@@ -92,11 +121,10 @@ export function SideMenu({
                     <motion.div key={item.id} variants={navItemVariants}>
                       <button
                         onClick={() => onNavClick(item.id, item.reqAuth)}
-                        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl font-semibold text-sm transition-colors duration-150 cursor-pointer text-left group ${
-                          isActive
-                            ? 'text-[#16191E] font-semibold'
-                            : 'text-[#5E6470] hover:text-[#16191E] hover:bg-gray-50/80 font-medium'
-                        }`}
+                        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl font-semibold text-sm transition-colors duration-150 cursor-pointer text-left group ${isActive
+                          ? 'text-[#16191E] font-semibold'
+                          : 'text-[#5E6470] hover:text-[#16191E] hover:bg-gray-50/80 font-medium'
+                          }`}
                       >
                         {isActive && (
                           <motion.div
@@ -108,11 +136,10 @@ export function SideMenu({
                         <div className="relative z-10 flex items-center justify-between w-full min-w-0 pr-1">
                           <div className="flex items-center space-x-3.5 min-w-0">
                             <Icon
-                              className={`w-5 h-5 flex-shrink-0 transition-transform duration-150 group-hover:scale-110 ${
-                                isActive
-                                  ? 'text-[#2563EB] stroke-[2.2]'
-                                  : 'text-[#8A909D] group-hover:text-[#2563EB] stroke-[1.8]'
-                              }`}
+                              className={`w-5 h-5 flex-shrink-0 transition-transform duration-150 group-hover:scale-110 ${isActive
+                                ? 'text-[#2563EB] stroke-[2.2]'
+                                : 'text-[#8A909D] group-hover:text-[#2563EB] stroke-[1.8]'
+                                }`}
                             />
                             <span className="truncate">{item.label}</span>
                           </div>
@@ -136,13 +163,12 @@ export function SideMenu({
               <div className="bg-[#F8F9FB] rounded-2xl p-3 border border-[#ECEEF2] flex items-center justify-between gap-2.5">
                 <div className="flex items-center space-x-2.5 min-w-0">
                   <div
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                      !requireDoctorPin
-                        ? 'bg-emerald-50 text-emerald-600'
-                        : isLoggedIn
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${!requireDoctorPin
+                      ? 'bg-emerald-50 text-emerald-600'
+                      : isLoggedIn
                         ? 'bg-blue-50 text-[#2563EB]'
                         : 'bg-amber-50 text-amber-600'
-                    }`}
+                      }`}
                   >
                     {!requireDoctorPin ? (
                       <ShieldCheck className="w-4 h-4 stroke-[2]" />
@@ -157,15 +183,15 @@ export function SideMenu({
                       {!requireDoctorPin
                         ? 'Open Access'
                         : isLoggedIn
-                        ? (isAdmin ? 'Admin' : 'Doctor Verified')
-                        : 'Doctor Locked'}
+                          ? (isAdmin ? 'Admin' : 'Doctor Verified')
+                          : 'Doctor Locked'}
                     </p>
                     <p className="text-[11px] text-[#8A909D] truncate font-medium">
                       {!requireDoctorPin
                         ? 'No PIN required'
                         : isLoggedIn
-                        ? doctorProfile.name
-                        : 'PIN required for Rx'}
+                          ? doctorProfile.name
+                          : 'PIN required for Rx'}
                     </p>
                   </div>
                 </div>
