@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { fetchClinicLocations } from '@/lib/supabaseService';
+import { getDesktopConfig } from '@/lib/desktopBridge';
 import { DbClinicLocation } from '@/types/database';
 
 export interface ClinicOption {
@@ -97,6 +98,7 @@ export function GatewayScreen({
   onSubmitPin,
 }: GatewayScreenProps) {
   const envClinicSlug = (process.env.NEXT_PUBLIC_CLINIC_SLUG || '').trim();
+  const envClinicId = (process.env.NEXT_PUBLIC_CLINIC_ID || '').trim();
   const [step, setStep] = useState<GatewayStep>('branch');
   const [testimonialIdx, setTestimonialIdx] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
@@ -125,17 +127,19 @@ export function GatewayScreen({
   const footerLineRef = useRef<HTMLParagraphElement | null>(null);
   const entrancePlayedRef = useRef(false);
 
-  const resolveClinicBySlug = async (
-    rawSlug: string
-  ): Promise<{ clinic: ClinicOption; branches: DbClinicLocation[] } | null> => {
-    const cleanSlug = rawSlug.trim().toLowerCase();
-    if (!cleanSlug) return null;
+  const resolveClinicPreset = async (params: {
+    slug?: string;
+    clinicId?: string;
+  }): Promise<{ clinic: ClinicOption; branches: DbClinicLocation[] } | null> => {
+    const cleanSlug = (params.slug || '').trim().toLowerCase();
+    const cleanId = (params.clinicId || '').trim();
+    if (!cleanSlug && !cleanId) return null;
 
     // 1. Primary: secure single-clinic RPC (does not list other customer clinics)
     try {
       const { data: rpcData, error: rpcErr } = await supabase.rpc('resolve_clinic_gateway', {
-        p_clinic_slug: cleanSlug,
-        p_clinic_id: null,
+        p_clinic_slug: cleanSlug || null,
+        p_clinic_id: cleanId || null,
       });
       if (!rpcErr && rpcData?.found && rpcData?.clinic?.id) {
         const clinicObj: ClinicOption = {
@@ -150,15 +154,17 @@ export function GatewayScreen({
         return { clinic: clinicObj, branches: branchList };
       }
     } catch {
-      // Fall back to exact-slug lookup if RPC is not deployed yet
+      // Fall back to exact lookup if RPC is not deployed yet
     }
 
-    // 2. Fallback: exact slug query (still never loads other clinics)
-    const { data: clinicRow, error } = await supabase
-      .from('clinics')
-      .select('id, name, slug')
-      .ilike('slug', cleanSlug)
-      .maybeSingle();
+    // 2. Fallback: exact id or slug query (still never loads other clinics)
+    let query = supabase.from('clinics').select('id, name, slug');
+    if (cleanId) {
+      query = query.eq('id', cleanId);
+    } else {
+      query = query.ilike('slug', cleanSlug);
+    }
+    const { data: clinicRow, error } = await query.maybeSingle();
 
     if (error || !clinicRow) return null;
 
@@ -171,12 +177,13 @@ export function GatewayScreen({
     return { clinic: clinicObj, branches: branchList };
   };
 
-  // Resolve pre-set clinic on mount: env -> ?clinic= -> subdomain -> localStorage
+  // Resolve pre-set clinic on mount: env -> desktop config -> ?clinic= -> subdomain -> localStorage
   useEffect(() => {
     let active = true;
     async function initPresetClinic() {
       setIsLoadingClinics(true);
       try {
+        const desktopCfg = await getDesktopConfig();
         const urlParams =
           typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
         const querySlug = (urlParams?.get('clinic') || '').trim();
@@ -186,8 +193,11 @@ export function GatewayScreen({
             ? (localStorage.getItem(PRESET_CLINIC_STORAGE_KEY) || '').trim()
             : '';
 
-        const targetSlug = envClinicSlug || querySlug || subSlug || savedSlug;
-        if (!targetSlug) {
+        const targetClinicId = envClinicId || (desktopCfg?.clinicId || '').trim();
+        const targetSlug =
+          envClinicSlug || (desktopCfg?.clinicSlug || '').trim() || querySlug || subSlug || savedSlug;
+
+        if (!targetClinicId && !targetSlug) {
           if (active) {
             setSelectedClinic(null);
             setErrorMsg('Open your clinic’s dedicated link (e.g. ?clinic=bharath-medgru) to continue.');
@@ -196,13 +206,16 @@ export function GatewayScreen({
           return;
         }
 
-        const resolved = await resolveClinicBySlug(targetSlug);
+        const resolved = await resolveClinicPreset({
+          clinicId: targetClinicId || undefined,
+          slug: targetSlug || undefined,
+        });
         if (!active) return;
 
         if (resolved) {
           setSelectedClinic(resolved.clinic);
           setBranches(resolved.branches);
-          if (typeof window !== 'undefined' && (querySlug || subSlug || savedSlug)) {
+          if (typeof window !== 'undefined' && (resolved.clinic.slug || targetSlug)) {
             localStorage.setItem(
               PRESET_CLINIC_STORAGE_KEY,
               (resolved.clinic.slug || targetSlug).toLowerCase()
@@ -220,11 +233,11 @@ export function GatewayScreen({
             localStorage.removeItem(PRESET_CLINIC_STORAGE_KEY);
           }
           setSelectedClinic(null);
-          setErrorMsg('Clinic link not found. Please check your clinic URL.');
+          setErrorMsg('Clinic preset not found. Please check your clinic configuration or URL.');
           setStep('branch');
         }
       } catch {
-        if (active) setStep('clinic');
+        if (active) setStep('branch');
       } finally {
         if (active) setIsLoadingClinics(false);
       }
@@ -233,7 +246,7 @@ export function GatewayScreen({
     return () => {
       active = false;
     };
-  }, [envClinicSlug]);
+  }, [envClinicSlug, envClinicId]);
 
   // Close dropdowns on outside click
   useEffect(() => {
