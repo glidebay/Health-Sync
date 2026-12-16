@@ -18,6 +18,7 @@ import {
 import { getAppConfigLocal, fetchAppConfigDb, saveAppointmentPrescriptionPdfDb } from '@/lib/supabaseService';
 import { generatePrescriptionPdfBytes, triggerPdfDownload } from '@/lib/rxPdfGenerator';
 import { supabase } from '@/lib/supabaseClient';
+import { printDocument } from '@/lib/desktopBridge';
 
 export interface PrescriptionPrintRecord {
   date: string;
@@ -411,7 +412,7 @@ export function PrescriptionPrintModal({
   ]);
 
   const handlePrintClick = () => {
-    window.print();
+    void printDocument();
   };
 
   const handleDownloadPdfClick = async () => {

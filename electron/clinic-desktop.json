@@ -1,0 +1,7 @@
+{
+  "appUrl": "http://localhost:3000",
+  "clinicSlug": "aster-prime-clinic",
+  "clinicId": "ca996998-1b76-4869-b222-52746fe3c0f4",
+  "defaultPrinter": "",
+  "silentPrint": true
+}
