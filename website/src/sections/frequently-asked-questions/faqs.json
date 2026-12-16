@@ -1,0 +1,34 @@
+[
+  [
+    "What is included in the HealthSync Turnkey Clinic Bundle?",
+    "We deliver a ready-to-use setup: a pre-configured Windows laptop with the HealthSync Desktop App installed, a calibrated thermal or A4 prescription printer, pre-loaded doctor schedules and medicine master data, and WhatsApp booking setup."
+  ],
+  [
+    "Does HealthSync work on both Windows Desktop and Web Browser?",
+    "Yes. Every clinic gets both the hardened Windows Desktop Application (.exe) with direct silent printing and the cloud Web Portal, synchronized in real time over Supabase."
+  ],
+  [
+    "How does Silent Rx & Token Printing work?",
+    "When running the HealthSync Windows Desktop App, prescriptions (calibrated to your clinic's pre-printed letterhead) and thermal queue tokens print directly to your configured printer with one click — no browser print popup."
+  ],
+  [
+    "How does WhatsApp Self-Booking work for patients?",
+    "Patients simply send Hi to your clinic's WhatsApp number to choose a doctor, date, and available time slot. They receive an instant digital appointment pass, turn-proximity alerts, and follow-up reminders."
+  ],
+  [
+    "Is each clinic's data kept private and isolated?",
+    "Yes. Your clinic's Windows app is pre-locked to your clinic ID (no other clinics are listed), doctor queues are gated by Doctor PINs with auto-lock timers, and all database tables enforce strict clinic and branch isolation."
+  ],
+  [
+    "How does Pharmacy Stock, Purchase Orders (PO), and GRN work?",
+    "HealthSync follows the EcoGreen-style 5-stage pharmacy flow: Low-Stock Shortbook, Print/WhatsApp Purchase Orders, Goods Receipt Note (GRN) with duplicate invoice protection, atomic FEFO batch stock-in, and Expiry Returns."
+  ],
+  [
+    "Can we import our existing medicines and suppliers?",
+    "Yes. Our built-in CSV Master Importer validates and loads your entire medicine catalog, batches, expiry dates, and supplier directory in minutes."
+  ],
+  [
+    "How do we contact Customer Support or book onboarding?",
+    "Call or WhatsApp our dedicated support desk anytime at 9400033158."
+  ]
+]

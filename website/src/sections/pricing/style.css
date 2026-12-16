@@ -1,0 +1,12 @@
+.pricing-root { isolation: isolate; }
+
+:where(.pricing-root) :where(ol, ul) { list-style: revert; margin: revert; padding: revert; }
+
+:where(.pricing-root) :where(h1, h2, h3, h4, h5, h6) { font-size: revert; font-weight: revert; margin: revert; }
+
+:where(.pricing-root) :where(img, svg) { max-width: revert; }
+
+@scope (.pricing-root) {
+*{box-sizing:border-box}
+:scope{margin:0;font-family:system-ui;background:#08090a;color:#f7f8f8}
+}
