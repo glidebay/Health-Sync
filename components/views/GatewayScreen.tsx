@@ -16,6 +16,7 @@ import {
 import { supabase } from '@/lib/supabaseClient';
 import { fetchClinicLocations } from '@/lib/supabaseService';
 import { getDesktopConfig } from '@/lib/desktopBridge';
+import { normalizePlanTier, savePlanTierLocal } from '@/lib/planFeatures';
 import { DbClinicLocation } from '@/types/database';
 
 export interface ClinicOption {
@@ -23,6 +24,7 @@ export interface ClinicOption {
   name: string;
   slug?: string | null;
   logo_url?: string | null;
+  plan_tier?: string | null;
 }
 
 export interface GatewayPinSubmitPayload {
@@ -147,7 +149,9 @@ export function GatewayScreen({
           name: rpcData.clinic.name,
           slug: rpcData.clinic.slug,
           logo_url: rpcData.clinic.logo_url ?? null,
+          plan_tier: normalizePlanTier(rpcData.clinic.plan_tier),
         };
+        savePlanTierLocal(normalizePlanTier(rpcData.clinic.plan_tier));
         const branchList: DbClinicLocation[] = Array.isArray(rpcData.branches)
           ? rpcData.branches
           : [];
@@ -158,7 +162,7 @@ export function GatewayScreen({
     }
 
     // 2. Fallback: exact id or slug query (still never loads other clinics)
-    let query = supabase.from('clinics').select('id, name, slug');
+    let query = supabase.from('clinics').select('id, name, slug, plan_tier');
     if (cleanId) {
       query = query.eq('id', cleanId);
     } else {
@@ -168,10 +172,13 @@ export function GatewayScreen({
 
     if (error || !clinicRow) return null;
 
+    const resolvedTier = normalizePlanTier((clinicRow as any).plan_tier);
+    savePlanTierLocal(resolvedTier);
     const clinicObj: ClinicOption = {
       id: clinicRow.id,
       name: clinicRow.name,
       slug: clinicRow.slug,
+      plan_tier: resolvedTier,
     };
     const branchList = await fetchClinicLocations(clinicObj.id);
     return { clinic: clinicObj, branches: branchList };
