@@ -742,6 +742,9 @@ function DashboardContent() {
 
   const navItems = React.useMemo(() => {
     return allNavItems.filter((item) => {
+      if (!canAccessNavSection(planTier, item.id)) {
+        return false;
+      }
       // Doctor Management is strictly Admin-only; Settings shows Doctor-only controls for non-admin Doctors
       if (item.id === 'admin_doctors') {
         return isDoctorAdmin;
@@ -751,7 +754,7 @@ function DashboardContent() {
       }
       return true;
     });
-  }, [isDoctorAdmin, isDoctorUnlocked]);
+  }, [isDoctorAdmin, isDoctorUnlocked, planTier]);
 
   const handleNavClick = (section: NavSection, reqAuth: boolean) => {
     if (!canAccessNavSection(planTier, section)) {
