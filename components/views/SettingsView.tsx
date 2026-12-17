@@ -253,13 +253,13 @@ export function SettingsView({
   const isMultiBranch = Boolean(clinicLocations && clinicLocations.length > 1);
 
   const availableCategories = useMemo(() => {
-    if (!isAdmin) {
-      return CATEGORIES.filter((c) =>
-        ['Doctor & Quota Controls', 'Shifts & Holidays', 'Custom Prescription'].includes(c.id)
-      );
-    }
-    return CATEGORIES;
-  }, [isAdmin]);
+    const base = !isAdmin
+      ? CATEGORIES.filter((c) =>
+          ['Doctor & Quota Controls', 'Shifts & Holidays', 'Custom Prescription'].includes(c.id)
+        )
+      : CATEGORIES;
+    return base.filter((c) => canAccessSettingsCategory(planTier, c.id));
+  }, [isAdmin, planTier]);
 
   useEffect(() => {
     if (!availableCategories.some((c) => c.id === activeCategory) && availableCategories[0]) {
