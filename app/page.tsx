@@ -97,6 +97,17 @@ import { DoctorManagementSettings } from '@/components/settings/DoctorManagement
 import { verifyBranchGatewayLogin, verifyBranchDoctorPin, validateAccessPin } from '@/lib/doctorService';
 import { ToastNotification, ToastMessage, ToastType } from '@/components/ui/ToastNotification';
 import { getTodayIST } from '@/lib/utils';
+import { UpgradePlanModal } from '@/components/modals/UpgradePlanModal';
+import {
+  PlanTier,
+  canAccessNavSection,
+  getRequiredTierForSection,
+  createPinSession,
+  heartbeatPinSession,
+  revokePinSession,
+  getStoredSessionToken,
+  normalizePlanTier,
+} from '@/lib/planFeatures';
 
 function convertSlotToFutureIso(timeStr: string, dateStr?: string, fallbackDelayMins: number = 20): string {
   if (timeStr && timeStr.includes('T') && timeStr.includes('-')) {
@@ -157,7 +168,13 @@ const sortQueueWithCompletedAtEnd = (patients: Patient[]): Patient[] => {
 };
 
 function DashboardContent() {
-  const { isLoading, config, refreshConfig, logoutDoctor } = useClinic();
+  const { isLoading, config, refreshConfig, logoutDoctor, planTier, setPlanTier } = useClinic();
+  const [upgradeModal, setUpgradeModal] = useState<{
+    isOpen: boolean;
+    requiredTier: PlanTier;
+    featureName: string;
+    reason?: string;
+  }>({ isOpen: false, requiredTier: 'pro', featureName: 'Pro Feature' });
   const isMobile = useIsMobile();
   const [portalMode, setPortalMode] = useState<PortalMode>(() => {
     if (typeof window !== 'undefined') {
@@ -737,6 +754,19 @@ function DashboardContent() {
   }, [isDoctorAdmin, isDoctorUnlocked]);
 
   const handleNavClick = (section: NavSection, reqAuth: boolean) => {
+    if (!canAccessNavSection(planTier, section)) {
+      const reqTier = getRequiredTierForSection(section);
+      const sectionNames: Record<string, string> = {
+        inventory: 'Pharmacy & Stock Management',
+        analytics: 'Full 4-Tab Analytics & Revenue Reports',
+      };
+      setUpgradeModal({
+        isOpen: true,
+        requiredTier: reqTier,
+        featureName: sectionNames[section] || 'This feature',
+      });
+      return;
+    }
     if (reqAuth && !isLoggedIn && config.require_doctor_pin) {
       setIntendedSection(section);
       setPinErrorMessage('');
@@ -765,6 +795,23 @@ function DashboardContent() {
       const isDoctor = Boolean(pinRes.has_doctor && doctorId);
       const isDocAdmin = Boolean(pinRes.is_admin_doctor);
       const isAdmin = isDocAdmin || (!pinRes.has_branch && !pinRes.has_doctor);
+
+      if (isDoctor || isAdmin) {
+        const sessionCheck = await createPinSession({
+          clinicId,
+          locationId: locationId || currentLocation?.id || null,
+          pinRole: isDoctor ? 'doctor' : 'admin',
+          actorId: isDoctor ? doctorId! : 'admin',
+        });
+        if (!sessionCheck.success) {
+          setPinError(true);
+          setPinErrorMessage(
+            sessionCheck.error_message ||
+              'Device limit reached for your plan. Upgrade to Pro for multi-device login.'
+          );
+          return;
+        }
+      }
 
       if (isDoctor) {
         saveDoctorSessionLocal({
@@ -1171,12 +1218,37 @@ function DashboardContent() {
     try {
       logoutDoctor();
     } catch { }
+    const tok = getStoredSessionToken();
+    if (tok) {
+      void revokePinSession(tok);
+    }
     if (savedDoc?.doctorId) {
       await logoutDoctorSessionDb(savedDoc.doctorId);
     } else {
       await logoutDoctorSessionDb();
     }
   };
+
+  useEffect(() => {
+    if (portalMode !== 'dashboard') return;
+    const checkHeartbeat = async () => {
+      const tok = getStoredSessionToken();
+      if (!tok) return;
+      const res = await heartbeatPinSession(tok);
+      if (!res.valid) {
+        await handleFullLogout();
+        showToast(
+          'warning',
+          'Session Ended',
+          'This PIN was logged in on another device or your session expired.'
+        );
+      } else if (res.plan_tier) {
+        setPlanTier(res.plan_tier);
+      }
+    };
+    const interval = setInterval(checkHeartbeat, 60_000);
+    return () => clearInterval(interval);
+  }, [portalMode]);
 
   useEffect(() => {
     if (portalMode !== 'dashboard') return;
@@ -1947,6 +2019,24 @@ function DashboardContent() {
                 const isDoctor = Boolean(accessPinRes.has_doctor && doctorId);
                 const isDocAdmin = Boolean(accessPinRes.is_admin_doctor);
                 const isAdmin = isDocAdmin || (!accessPinRes.has_branch && !accessPinRes.has_doctor);
+
+                setPlanTier(normalizePlanTier(clinic.plan_tier));
+                const pinRole = isDoctor ? 'doctor' : isAdmin ? 'admin' : 'branch';
+                const actorId = isDoctor ? doctorId! : isAdmin ? 'admin' : locationId || 'branch';
+                const sessionRes = await createPinSession({
+                  clinicId,
+                  locationId: locationId || null,
+                  pinRole,
+                  actorId,
+                });
+                if (!sessionRes.success) {
+                  return {
+                    success: false,
+                    message:
+                      sessionRes.error_message ||
+                      'Device limit reached for your plan. Upgrade to Pro for multi-device login.',
+                  };
+                }
 
                 if (isDoctor) {
                   saveDoctorSessionLocal({
@@ -2907,8 +2997,18 @@ function DashboardContent() {
           requireDoctorPin={config.require_doctor_pin}
           navItems={navItems}
           onNavClick={handleNavClick}
+          planTier={planTier}
         />
       )}
+
+      <UpgradePlanModal
+        isOpen={upgradeModal.isOpen}
+        onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
+        currentTier={planTier}
+        requiredTier={upgradeModal.requiredTier}
+        featureName={upgradeModal.featureName}
+        reason={upgradeModal.reason}
+      />
 
       <DoctorAuthModal
         isOpen={showPinModal}

@@ -6,6 +6,7 @@ import { Lock, LogOut, ShieldCheck, CheckCircle2, LucideIcon } from 'lucide-reac
 import { NavSection } from '@/types';
 import { navItemVariants } from '@/lib/constants';
 import { useClinic } from '@/context/ClinicContext';
+import { canAccessNavSection, getRequiredTierForSection } from '@/lib/planFeatures';
 
 export interface NavItemConfig {
   id: NavSection;
@@ -49,7 +50,7 @@ export function SideMenu({
   branchName,
   clinicLogoUrl,
 }: SideMenuProps) {
-  const { config } = useClinic();
+  const { config, planTier } = useClinic();
   const isConfigSynced =
     !clinicName ||
     !config.clinic_name ||
@@ -119,7 +120,9 @@ export function SideMenu({
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeSection === item.id;
-                  const isLocked = item.reqAuth && !isLoggedIn && requireDoctorPin;
+                  const isPlanLocked = !canAccessNavSection(planTier, item.id);
+                  const requiredTier = isPlanLocked ? getRequiredTierForSection(item.id) : null;
+                  const isLocked = isPlanLocked || (item.reqAuth && !isLoggedIn && requireDoctorPin);
 
                   return (
                     <motion.div key={item.id} variants={navItemVariants}>
@@ -148,10 +151,16 @@ export function SideMenu({
                             <span className="truncate">{item.label}</span>
                           </div>
                           <div className="flex items-center space-x-2 flex-shrink-0">
-                            {item.badge && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 uppercase tracking-wider">
-                                {item.badge}
+                            {requiredTier ? (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 uppercase tracking-wider">
+                                {requiredTier === 'advanced' ? 'Adv' : 'Pro'}
                               </span>
+                            ) : (
+                              item.badge && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 uppercase tracking-wider">
+                                  {item.badge}
+                                </span>
+                              )
                             )}
                             {isLocked && <Lock className="w-3.5 h-3.5 text-[#8A909D]" />}
                           </div>

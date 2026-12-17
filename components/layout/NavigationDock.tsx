@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { Lock } from 'lucide-react';
 import { NavSection } from '@/types';
 import { NavItemConfig } from './SideMenu';
+import { PlanTier, canAccessNavSection } from '@/lib/planFeatures';
 
 interface NavigationDockProps {
   activeSection: NavSection;
@@ -12,6 +13,7 @@ interface NavigationDockProps {
   navItems: NavItemConfig[];
   onNavClick: (section: NavSection, reqAuth: boolean) => void;
   requireDoctorPin?: boolean;
+  planTier?: PlanTier;
 }
 
 export function NavigationDock({
@@ -20,6 +22,7 @@ export function NavigationDock({
   navItems,
   onNavClick,
   requireDoctorPin = true,
+  planTier = 'pro',
 }: NavigationDockProps) {
   const getShortLabel = (id: NavSection) => {
     switch (id) {
@@ -58,7 +61,8 @@ export function NavigationDock({
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeSection === item.id;
-          const isLocked = item.reqAuth && !isLoggedIn && requireDoctorPin;
+          const isPlanLocked = !canAccessNavSection(planTier, item.id);
+          const isLocked = isPlanLocked || (item.reqAuth && !isLoggedIn && requireDoctorPin);
 
           return (
             <button

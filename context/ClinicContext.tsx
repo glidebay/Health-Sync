@@ -34,6 +34,7 @@ import {
 } from '@/lib/supabaseService';
 import { DbDoctor } from '@/types/database';
 import { AppConfig, DEFAULT_APP_CONFIG } from '@/data/default-config';
+import { PlanTier, getStoredPlanTier, savePlanTierLocal, normalizePlanTier } from '@/lib/planFeatures';
 
 interface ClinicContextType {
   role: Role;
@@ -51,6 +52,8 @@ interface ClinicContextType {
   isLoading: boolean;
   currentDoctor: { id: string; name: string; title: string; regNo?: string } | null;
   config: AppConfig;
+  planTier: PlanTier;
+  setPlanTier: (tier: PlanTier) => void;
 
   switchTab: (tab: TabType) => void;
   openAuthModal: (targetTab?: TabType) => void;
@@ -113,6 +116,12 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
   } | null>(null);
 
   const [config, setConfig] = useState<AppConfig>(getAppConfigLocal);
+  const [planTier, setPlanTierState] = useState<PlanTier>(() => getStoredPlanTier());
+  const setPlanTier = (tier: PlanTier) => {
+    const norm = normalizePlanTier(tier);
+    setPlanTierState(norm);
+    savePlanTierLocal(norm);
+  };
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   useEffect(() => {
@@ -562,6 +571,8 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         currentDoctor: effectiveDoctor,
         config,
+        planTier,
+        setPlanTier,
         switchTab,
         openAuthModal,
         closeAuthModal,
