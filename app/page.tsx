@@ -391,7 +391,7 @@ function DashboardContent() {
         const [dbQueue, dbInventory, dbDoctors] = await Promise.all([
           fetchQueueFromDb(undefined, undefined, targetLocationId, targetClinicId),
           fetchInventoryFromDb(targetClinicId, targetLocationId),
-          getDoctors(targetClinicId, adminFlag ? undefined : targetLocationId),
+          getDoctors(targetClinicId, targetLocationId),
           refreshConfig(targetClinicId, targetLocationId),
         ]);
 
@@ -432,7 +432,7 @@ function DashboardContent() {
       const [dbQueue, dbInventory, dbDoctors, locs] = await Promise.all([
         fetchQueueFromDb(undefined, undefined, locId, activeClinic),
         fetchInventoryFromDb(activeClinic, locId),
-        getDoctors(activeClinic, isDoctorAdmin ? undefined : locId),
+        getDoctors(activeClinic, locId),
         fetchClinicLocations(activeClinic),
       ]);
 
@@ -503,7 +503,7 @@ function DashboardContent() {
             setInventory([]);
           }
         }),
-        getDoctors(activeClinic, isDoctorAdmin ? undefined : loc.id).then((freshDocs) => {
+        getDoctors(activeClinic, loc.id).then((freshDocs) => {
           if (freshDocs && freshDocs.length > 0) {
             setAvailableDoctors(freshDocs);
             setBookDoctorId((prev) => (freshDocs.some((d) => d.id === prev) ? prev : freshDocs[0].id));
@@ -548,7 +548,7 @@ function DashboardContent() {
               setCurrentClinicId(activeClinic);
             }
             if (matched) {
-              getDoctors(activeClinic || undefined, isDoctorAdmin ? undefined : matched.id).then((branchDocs) => {
+              getDoctors(activeClinic || undefined, matched.id).then((branchDocs) => {
                 if (isMounted && branchDocs && branchDocs.length > 0) {
                   setAvailableDoctors(branchDocs);
                   setBookDoctorId((prev) => (branchDocs.some((d) => d.id === prev) ? prev : branchDocs[0].id));
@@ -646,7 +646,7 @@ function DashboardContent() {
     if (showWalkinModal) {
       const activeClinic = currentClinicId || currentLocation?.clinic_id;
       if (activeClinic) {
-        getDoctors(activeClinic, isDoctorAdmin ? undefined : currentLocation?.id).then((freshDocs) => {
+        getDoctors(activeClinic, currentLocation?.id).then((freshDocs) => {
           if (freshDocs && freshDocs.length > 0) {
             setAvailableDoctors(freshDocs);
           }
@@ -725,8 +725,11 @@ function DashboardContent() {
 
   const navItems = React.useMemo(() => {
     return allNavItems.filter((item) => {
-      // Allow both Clinic Admin and unlocked Branch Doctors to access Settings & Doctor Management
-      if (item.id === 'settings' || item.id === 'admin_doctors') {
+      // Doctor Management is strictly Admin-only; Settings shows Doctor-only controls for non-admin Doctors
+      if (item.id === 'admin_doctors') {
+        return isDoctorAdmin;
+      }
+      if (item.id === 'settings') {
         return isDoctorAdmin || isDoctorUnlocked;
       }
       return true;
@@ -854,7 +857,7 @@ function DashboardContent() {
         }
       }
 
-      const freshDocs = await getDoctors(clinicId, isAdmin ? undefined : (matched?.id || locationId));
+      const freshDocs = await getDoctors(clinicId, matched?.id || locationId);
       if (freshDocs && freshDocs.length > 0) {
         setAvailableDoctors(freshDocs);
         setBookDoctorId((prev) => (freshDocs.some((d) => d.id === prev) ? prev : freshDocs[0].id));
@@ -965,7 +968,7 @@ function DashboardContent() {
           title: fallbackDoc.doctor.specialization || 'General Medicine',
         });
 
-        const freshDocs = await getDoctors(docClinicId, isAdmin ? undefined : freshLocs[0]?.id);
+        const freshDocs = await getDoctors(docClinicId, freshLocs[0]?.id);
         if (freshDocs && freshDocs.length > 0) {
           setAvailableDoctors(freshDocs);
           setBookDoctorId((prev) => (freshDocs.some((d) => d.id === prev) ? prev : freshDocs[0].id));
@@ -2074,6 +2077,7 @@ function DashboardContent() {
                   if (typeof window !== 'undefined') {
                     localStorage.setItem('healthsync_active_location_id', matched.id);
                     localStorage.setItem('healthsync_active_clinic_id', clinic.id);
+                    if (clinic.name) localStorage.setItem('healthsync_active_clinic_name', clinic.name);
                   }
                 }
 
@@ -2106,6 +2110,7 @@ function DashboardContent() {
 
                   setIsLoggedIn(true);
                   setIsDoctorAdmin(isAdmin);
+                  setActiveDoctorId(branchDocRes.doctor.id);
                   if (isAdmin) {
                     if (typeof window !== 'undefined') {
                       localStorage.setItem('healthsync_admin_pin', clean);
@@ -2114,9 +2119,11 @@ function DashboardContent() {
                   }
                   setCurrentClinicId(clinic.id);
                   setCurrentLocation(branch);
+                  currentLocationRef.current = branch;
                   if (typeof window !== 'undefined') {
                     localStorage.setItem('healthsync_active_location_id', branch.id);
                     localStorage.setItem('healthsync_active_clinic_id', clinic.id);
+                    if (clinic.name) localStorage.setItem('healthsync_active_clinic_name', clinic.name);
                   }
 
                   const freshLocs = await fetchClinicLocations(clinic.id);
@@ -2157,6 +2164,7 @@ function DashboardContent() {
 
                 setIsLoggedIn(true);
                 setIsDoctorAdmin(isAdmin);
+                setActiveDoctorId(fallbackDoc.doctor.id);
                 if (isAdmin) {
                   if (typeof window !== 'undefined') {
                     localStorage.setItem('healthsync_admin_pin', clean);
@@ -2176,6 +2184,7 @@ function DashboardContent() {
                 }
                 if (typeof window !== 'undefined') {
                   localStorage.setItem('healthsync_active_clinic_id', clinic.id);
+                  if (clinic.name) localStorage.setItem('healthsync_active_clinic_name', clinic.name);
                 }
 
                 setDoctorProfile({
@@ -2272,7 +2281,11 @@ function DashboardContent() {
               onFullLogout={handleFullLogout}
               requireDoctorPin={config.require_doctor_pin}
               isAdmin={isDoctorAdmin}
-              clinicName={currentLocation?.clinic_name || undefined}
+              clinicName={
+                (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_clinic_name') : null) ||
+                currentLocation?.clinic_name ||
+                undefined
+              }
               branchName={currentLocation?.branch_name || undefined}
               clinicLogoUrl={currentLocation?.logo_url || undefined}
             />
@@ -2769,7 +2782,7 @@ function DashboardContent() {
                 )}
 
                 {activeSection === 'admin_doctors' && (
-                  !isDoctorUnlocked ? (
+                  !isDoctorUnlocked || !isDoctorAdmin ? (
                     <motion.div
                       initial={{ opacity: 0, scale: 0.96 }}
                       animate={{ opacity: 1, scale: 1 }}
@@ -2832,7 +2845,17 @@ function DashboardContent() {
           <DoctorProfileEditModal
             isOpen={showDoctorEditModal}
             onClose={() => setShowDoctorEditModal(false)}
-            doctor={availableDoctors.find((d) => d.id === bookDoctorId) || availableDoctors[0] || null}
+            doctor={
+              availableDoctors.find((d) => d.id === activeDoctorId) ||
+              availableDoctors.find(
+                (d) =>
+                  d.full_name.replace(/^dr\.?\s+/i, '').trim().toLowerCase() ===
+                  effectiveDoctorProfile.name.replace(/^dr\.?\s+/i, '').trim().toLowerCase()
+              ) ||
+              availableDoctors.find((d) => d.id === bookDoctorId) ||
+              availableDoctors[0] ||
+              null
+            }
             existingDoctors={availableDoctors}
             onSave={(updatedDoc) => {
               setAvailableDoctors((prev) =>

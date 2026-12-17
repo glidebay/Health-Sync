@@ -399,6 +399,11 @@ export function QueueView({
                 }
                 const isLate = lateMinutes > 0;
 
+                const assignedDoc =
+                  availableDoctors.find((d) => d.id === p.doctorId) ||
+                  doctors.find((d) => d.id === p.doctorId);
+                const assignedDocLabel = assignedDoc?.full_name || (p as any).doctorName || '';
+
                 return (
                   <li key={p.id}>
                     <div
@@ -429,6 +434,9 @@ export function QueueView({
                         </div>
                         <p className="text-xs text-slate-500">
                           Token {tokenDisplay} • Slot: {p.time}
+                          {!effectiveDoctorId && assignedDocLabel && (
+                            <span className="font-medium text-slate-700"> • {assignedDocLabel}</span>
+                          )}
                         </p>
                       </div>
 

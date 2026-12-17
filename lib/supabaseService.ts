@@ -584,7 +584,7 @@ export async function fetchClinicLocations(clinicId?: string): Promise<DbClinicL
   try {
     let query = supabase
       .from('clinic_locations')
-      .select('*')
+      .select('*, clinics(name)')
       .eq('is_active', true)
       .order('branch_name', { ascending: true });
 
@@ -600,7 +600,13 @@ export async function fetchClinicLocations(clinicId?: string): Promise<DbClinicL
       console.warn('Error fetching clinic_locations:', error.message);
       return DEFAULT_FALLBACK_LOCATIONS;
     }
-    return (data && data.length > 0 ? data : DEFAULT_FALLBACK_LOCATIONS) as DbClinicLocation[];
+    const mapped = (data || []).map((row: any) => ({
+      ...row,
+      clinic_name:
+        row.clinics?.name ||
+        (row.clinic_name && row.clinic_name !== 'HealthSync Medical Center' ? row.clinic_name : undefined),
+    }));
+    return (mapped.length > 0 ? mapped : DEFAULT_FALLBACK_LOCATIONS) as DbClinicLocation[];
   } catch (err) {
     console.warn('Clinic locations fetch exception:', err);
     return DEFAULT_FALLBACK_LOCATIONS;
@@ -843,20 +849,9 @@ export function clearDoctorSessionLocal(): void {
   }
 }
 
-export async function logoutDoctorSessionDb(doctorId?: string): Promise<void> {
+export async function logoutDoctorSessionDb(_doctorId?: string): Promise<void> {
   clearDoctorSessionLocal();
   try {
-    if (doctorId) {
-      await supabase
-        .from('doctors')
-        .update({ pin_session_until: null })
-        .eq('id', doctorId);
-    } else {
-      await supabase
-        .from('doctors')
-        .update({ pin_session_until: null })
-        .not('id', 'is', null);
-    }
     await supabase.rpc('end_pin_session');
   } catch (err) {
     console.warn('Error clearing doctor session in Supabase:', err);
@@ -1129,9 +1124,9 @@ export async function fetchPatientAppointmentsFromDb(params?: {
       p_clinic_id: effectiveClinicId || null,
     });
 
-    // Direct query when fetching all doctors (or if RPC errors/omits other doctors)
+    // Use SECURITY DEFINER RPC result whenever available (works with RLS/publishable key)
     let rawRows: any[] = [];
-    if (!error && Array.isArray(data) && params?.doctorId) {
+    if (!error && Array.isArray(data)) {
       rawRows = data;
     } else {
       let directQuery = supabase

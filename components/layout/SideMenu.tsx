@@ -50,17 +50,21 @@ export function SideMenu({
   clinicLogoUrl,
 }: SideMenuProps) {
   const { config } = useClinic();
+  const isConfigSynced =
+    !clinicName ||
+    !config.clinic_name ||
+    config.clinic_name.trim().toLowerCase() === clinicName.trim().toLowerCase();
   const displayClinicName =
-    (config.clinic_name && config.clinic_name !== 'HealthSync Clinic' ? config.clinic_name.trim() : '') ||
     (clinicName && clinicName.trim()) ||
+    (isConfigSynced && config.clinic_name && config.clinic_name !== 'HealthSync Clinic' ? config.clinic_name.trim() : '') ||
     'HealthSync';
   const displayBranchName =
-    (config.branch_name && config.branch_name.trim()) ||
     (branchName && branchName.trim()) ||
+    (isConfigSynced && config.branch_name && config.branch_name.trim()) ||
     'CLMS Pavilion';
   const displayLogoUrl =
-    (config.branch_logo_url && config.branch_logo_url.trim()) ||
-    (config.logo_url && config.logo_url !== '/assets/logo.png' ? config.logo_url.trim() : '') ||
+    (isConfigSynced && config.branch_logo_url && config.branch_logo_url.trim()) ||
+    (isConfigSynced && config.logo_url && config.logo_url !== '/assets/logo.png' ? config.logo_url.trim() : '') ||
     (clinicLogoUrl && clinicLogoUrl.trim()) ||
     '/images/healthsync-logo.png';
   return (
