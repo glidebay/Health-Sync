@@ -84,8 +84,8 @@ export function SideMenu({
           }}
           className="bg-white border-r border-[#ECEEF2] h-screen sticky top-0 no-print overflow-hidden flex-shrink-0 z-30"
         >
-          <div className="w-[260px] min-w-[260px] py-6 px-4.5 flex flex-col justify-between h-full overflow-hidden">
-            <div className="flex flex-col space-y-6">
+          <div className="w-[260px] min-w-[260px] py-5 px-4.5 flex flex-col justify-between h-full overflow-hidden">
+            <div className="flex flex-col space-y-5 min-h-0 flex-1 overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <motion.div variants={navItemVariants} className="flex items-center justify-between px-1">
                 <div className="flex items-center space-x-3 min-w-0 flex-1">
                   <motion.div
