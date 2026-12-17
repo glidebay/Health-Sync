@@ -107,6 +107,7 @@ import {
   revokePinSession,
   getStoredSessionToken,
   normalizePlanTier,
+  fetchClinicPlanTier,
 } from '@/lib/planFeatures';
 
 function convertSlotToFutureIso(timeStr: string, dateStr?: string, fallbackDelayMins: number = 20): string {
@@ -181,6 +182,18 @@ function DashboardContent() {
       const urlParams = new URLSearchParams(window.location.search);
       const modeParam = urlParams.get('mode') || urlParams.get('view');
       if (modeParam === 'booking' || modeParam === 'book') return 'booking';
+
+      const querySlug = (urlParams.get('clinic') || '').trim().toLowerCase();
+      const savedSlug = (localStorage.getItem('healthsync_preset_clinic_slug') || '').trim().toLowerCase();
+      if (querySlug && savedSlug && querySlug !== savedSlug) {
+        clearClinicSessionLocal();
+        clearDoctorSessionLocal();
+        localStorage.removeItem('healthsync_active_clinic_id');
+        localStorage.removeItem('healthsync_active_clinic_name');
+        localStorage.removeItem('healthsync_active_location_id');
+        localStorage.removeItem('healthsync_admin_pin');
+        return 'gateway';
+      }
 
       const clinicSession = getClinicSessionLocal();
       const docSession = getDoctorSessionLocal();
@@ -542,6 +555,19 @@ function DashboardContent() {
   }, [currentClinicId]);
 
   useEffect(() => {
+    const targetClinic = currentClinicId || currentLocation?.clinic_id;
+    if (portalMode !== 'dashboard' || !targetClinic) return;
+    let active = true;
+    void fetchClinicPlanTier(targetClinic, currentLocation?.id || null).then((tier) => {
+      if (active && tier) setPlanTier(tier);
+    });
+    return () => {
+      active = false;
+    };
+  }, [portalMode, currentClinicId, currentLocation?.clinic_id, currentLocation?.id]);
+
+  useEffect(() => {
+    if (portalMode !== 'dashboard') return;
     let isMounted = true;
 
     async function initialLoad() {
@@ -982,6 +1008,21 @@ function DashboardContent() {
         const docClinicId = fallbackDoc.doctor.clinic_id || '9e8b98f5-e268-4b11-8ca1-ec1ce83292ea';
         const isAdmin = Boolean(fallbackDoc.doctor.is_admin_doctor || fallbackDoc.doctor.is_admin);
 
+        const sessionCheck = await createPinSession({
+          clinicId: docClinicId,
+          locationId: currentLocation?.id || null,
+          pinRole: 'doctor',
+          actorId: fallbackDoc.doctor.id,
+        });
+        if (!sessionCheck.success) {
+          setPinError(true);
+          setPinErrorMessage(
+            sessionCheck.error_message ||
+              'Device limit reached for your plan. Upgrade to Pro for multi-device login.'
+          );
+          return;
+        }
+
         saveDoctorSessionLocal({
           doctorId: fallbackDoc.doctor.id,
           name: fallbackDoc.doctor.full_name,
@@ -1032,7 +1073,7 @@ function DashboardContent() {
         setPortalMode('dashboard');
         setActiveSection(intendedSection || 'dashboard');
         setIntendedSection(null);
-        showToast('success', 'Doctor Authenticated', `Welcome Dr. ${fallbackDoc.doctor.full_name} (${isAdmin ? 'Admin' : 'Attending Physician'})`);
+        showToast('success', 'Doctor Authenticated', `Welcome Dr. ${fallbackDoc.doctor.full_name.replace(/^dr\.?\s+/i, '').trim()} (${isAdmin ? 'Admin' : 'Attending Physician'})`);
         void syncBranchSessionData(docClinicId, freshLocs[0]?.id, isAdmin);
         return;
       }
@@ -1069,6 +1110,21 @@ function DashboardContent() {
     const docClinicId = activeClinicId || docRes.doctor.clinic_id || '9e8b98f5-e268-4b11-8ca1-ec1ce83292ea';
     const isAdmin = Boolean(docRes.is_admin_doctor);
 
+    const sessionCheck = await createPinSession({
+      clinicId: docClinicId,
+      locationId: activeBranchId || null,
+      pinRole: 'doctor',
+      actorId: docRes.doctor.id,
+    });
+    if (!sessionCheck.success) {
+      setPinError(true);
+      setPinErrorMessage(
+        sessionCheck.error_message ||
+          'Device limit reached for your plan. Upgrade to Pro for multi-device login.'
+      );
+      return;
+    }
+
     saveDoctorSessionLocal({
       doctorId: docRes.doctor.id,
       name: docRes.doctor.full_name,
@@ -1098,7 +1154,7 @@ function DashboardContent() {
     setPinError(false);
     setPinErrorMessage('');
     setPinInput('');
-    showToast('success', 'Chamber Unlocked', `Welcome Dr. ${docRes.doctor.full_name} (${isAdmin ? 'Admin' : 'Consultant'})`);
+    showToast('success', 'Chamber Unlocked', `Welcome Dr. ${docRes.doctor.full_name.replace(/^dr\.?\s+/i, '').trim()} (${isAdmin ? 'Admin' : 'Consultant'})`);
     void logAuditEvent({
       action: 'DOCTOR_PIN_UNLOCK',
       entity: 'DOCTOR_SESSION',
@@ -1140,6 +1196,10 @@ function DashboardContent() {
     try {
       logoutDoctor();
     } catch { }
+    const tok = getStoredSessionToken();
+    if (tok) {
+      void revokePinSession(tok);
+    }
     if (['queue', 'consult', 'inventory', 'analytics', 'settings', 'tables', 'admin_doctors'].includes(activeSection)) {
       setActiveSection('dashboard');
     }
@@ -1208,6 +1268,7 @@ function DashboardContent() {
     setActivePatient(null);
     if (typeof window !== 'undefined') {
       localStorage.removeItem('healthsync_active_clinic_id');
+      localStorage.removeItem('healthsync_active_clinic_name');
       localStorage.removeItem('healthsync_active_location_id');
       localStorage.removeItem('healthsync_admin_pin');
     }
@@ -2111,6 +2172,7 @@ function DashboardContent() {
                   if (typeof window !== 'undefined') {
                     localStorage.setItem('healthsync_active_location_id', matched.id);
                     localStorage.setItem('healthsync_active_clinic_id', clinicId);
+                    if (clinicName) localStorage.setItem('healthsync_active_clinic_name', clinicName);
                   }
                 }
 
@@ -2146,6 +2208,22 @@ function DashboardContent() {
 
                 const locationId = branch?.id || branchRes.branch_id;
                 const branchName = branch?.branch_name || branchRes.branch_name || 'Branch';
+
+                setPlanTier(normalizePlanTier(clinic.plan_tier));
+                const sessionRes = await createPinSession({
+                  clinicId: clinic.id,
+                  locationId,
+                  pinRole: 'branch',
+                  actorId: locationId || 'branch',
+                });
+                if (!sessionRes.success) {
+                  return {
+                    success: false,
+                    message:
+                      sessionRes.error_message ||
+                      'Device limit reached for your plan. Upgrade to Pro for multi-device login.',
+                  };
+                }
 
                 saveClinicSessionLocal({
                   role: 'assistant',
@@ -2191,6 +2269,21 @@ function DashboardContent() {
                 const branchDocRes = await verifyBranchDoctorPin(clean, branch.id, clinic.id);
                 if (branchDocRes.success && branchDocRes.doctor) {
                   const isAdmin = Boolean(branchDocRes.is_admin_doctor);
+                  setPlanTier(normalizePlanTier(clinic.plan_tier));
+                  const sessionRes = await createPinSession({
+                    clinicId: clinic.id,
+                    locationId: branch.id,
+                    pinRole: 'doctor',
+                    actorId: branchDocRes.doctor.id,
+                  });
+                  if (!sessionRes.success) {
+                    return {
+                      success: false,
+                      message:
+                        sessionRes.error_message ||
+                        'Device limit reached for your plan. Upgrade to Pro for multi-device login.',
+                    };
+                  }
                   saveDoctorSessionLocal({
                     doctorId: branchDocRes.doctor.id,
                     name: branchDocRes.doctor.full_name,
@@ -2229,7 +2322,7 @@ function DashboardContent() {
 
                   setPortalMode('dashboard');
                   setActiveSection('dashboard');
-                  showToast('success', 'Doctor Authenticated', `Welcome Dr. ${branchDocRes.doctor.full_name}`);
+                  showToast('success', 'Doctor Authenticated', `Welcome Dr. ${branchDocRes.doctor.full_name.replace(/^dr\.?\s+/i, '').trim()}`);
                   void syncBranchSessionData(clinic.id, branch.id, isAdmin);
                   return { success: true };
                 }
@@ -2245,6 +2338,21 @@ function DashboardContent() {
                 }
 
                 const isAdmin = Boolean(fallbackDoc.doctor.is_admin_doctor || fallbackDoc.doctor.is_admin);
+                setPlanTier(normalizePlanTier(clinic.plan_tier));
+                const sessionRes = await createPinSession({
+                  clinicId: clinic.id,
+                  locationId: branch?.id || null,
+                  pinRole: 'doctor',
+                  actorId: fallbackDoc.doctor.id,
+                });
+                if (!sessionRes.success) {
+                  return {
+                    success: false,
+                    message:
+                      sessionRes.error_message ||
+                      'Device limit reached for your plan. Upgrade to Pro for multi-device login.',
+                  };
+                }
                 saveDoctorSessionLocal({
                   doctorId: fallbackDoc.doctor.id,
                   name: fallbackDoc.doctor.full_name,
@@ -2287,7 +2395,7 @@ function DashboardContent() {
 
                 setPortalMode('dashboard');
                 setActiveSection('dashboard');
-                showToast('success', 'Doctor Authenticated', `Welcome Dr. ${fallbackDoc.doctor.full_name}`);
+                showToast('success', 'Doctor Authenticated', `Welcome Dr. ${fallbackDoc.doctor.full_name.replace(/^dr\.?\s+/i, '').trim()}`);
                 void syncBranchSessionData(clinic.id, targetLoc?.id, isAdmin);
                 return { success: true };
               }
@@ -2375,8 +2483,8 @@ function DashboardContent() {
               requireDoctorPin={config.require_doctor_pin}
               isAdmin={isDoctorAdmin}
               clinicName={
-                (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_clinic_name') : null) ||
                 currentLocation?.clinic_name ||
+                (typeof window !== 'undefined' ? localStorage.getItem('healthsync_active_clinic_name') : null) ||
                 undefined
               }
               branchName={currentLocation?.branch_name || undefined}

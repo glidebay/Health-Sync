@@ -41,7 +41,7 @@ export const PLAN_CONFIG: Record<PlanTier, PlanDefinition> = {
       pharmacy: false,
       analyticsFull: false,
       customRx: false,
-      whatsappAutomation: false,
+      whatsappAutomation: true,
       multiBranch: false,
       sessionManager: false,
     },
@@ -60,7 +60,7 @@ export const PLAN_CONFIG: Record<PlanTier, PlanDefinition> = {
       pharmacy: true,
       analyticsFull: false,
       customRx: false,
-      whatsappAutomation: false,
+      whatsappAutomation: true,
       multiBranch: true,
       sessionManager: false,
     },
@@ -134,10 +134,7 @@ export function canAccessNavSection(tier: PlanTier, section: NavSection): boolea
 export function getRequiredTierForSettingsCategory(categoryId: string): PlanTier {
   if (categoryId === 'Pharmacy & Inventory Safeguards') return 'advanced';
   if (categoryId === 'Multi-Branch & Locations') return 'advanced';
-  if (
-    categoryId === 'Custom Prescription' ||
-    categoryId === 'WhatsApp & Communication Automation'
-  ) {
+  if (categoryId === 'Custom Prescription') {
     return 'pro';
   }
   return 'basic';
@@ -309,5 +306,23 @@ export async function listActivePinSessions(clinicId: string): Promise<ActivePin
     return Array.isArray(data.items) ? data.items : [];
   } catch {
     return [];
+  }
+}
+
+export async function fetchClinicPlanTier(
+  clinicId?: string | null,
+  locationId?: string | null
+): Promise<PlanTier | null> {
+  try {
+    const { data, error } = await supabase.rpc('get_clinic_plan_tier', {
+      p_clinic_id: clinicId || null,
+      p_location_id: locationId || null,
+    });
+    if (error || !data) return null;
+    const tier = normalizePlanTier(String(data));
+    savePlanTierLocal(tier);
+    return tier;
+  } catch {
+    return null;
   }
 }
