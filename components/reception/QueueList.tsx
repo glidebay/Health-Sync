@@ -15,7 +15,7 @@ import { NumberedPagination } from '@/components/ui/pagination';
 import { RescheduleModal, ReallocateStrategy } from './RescheduleModal';
 import { CancelModal } from './CancelModal';
 import { formatPatientToken } from '@/lib/utils';
-import { fetchPatientAppointmentsFromDb } from '@/lib/supabaseService';
+import { fetchPatientAppointmentsFromDb, fetchFollowUpDuePatients, FollowUpDueItem } from '@/lib/supabaseService';
 import { supabase } from '@/lib/supabaseClient';
 import { EcgActionLoader } from '@/components/loading/EcgActionLoader';
 import { useClinic } from '@/context/ClinicContext';
@@ -100,6 +100,7 @@ export function QueueList({
 
   const [selectedPatientForReschedule, setSelectedPatientForReschedule] = useState<Patient | null>(null);
   const [selectedPatientForCancel, setSelectedPatientForCancel] = useState<Patient | null>(null);
+  const [followUpsDue, setFollowUpsDue] = useState<FollowUpDueItem[]>([]);
 
   const lateGraceMins = useMemo(() => {
     const n = Number(config?.late_grace_period_mins);
@@ -126,13 +127,21 @@ export function QueueList({
             });
           } catch {}
         }
-        const fetchedPatients = await fetchPatientAppointmentsFromDb({
-          date: selectedDate,
-          status: 'All',
-          locationId,
-          clinicId,
-        });
+        const [fetchedPatients, fetchedFollowUps] = await Promise.all([
+          fetchPatientAppointmentsFromDb({
+            date: selectedDate,
+            status: 'All',
+            locationId,
+            clinicId,
+          }),
+          fetchFollowUpDuePatients({
+            date: selectedDate,
+            locationId,
+            clinicId,
+          }),
+        ]);
         setDbPatients(fetchedPatients);
+        setFollowUpsDue(fetchedFollowUps);
       } catch (err) {
         console.warn('Error fetching queue for date from DB:', err);
       } finally {
@@ -229,6 +238,10 @@ export function QueueList({
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [activePatientsAllDoctors]);
+
+  const followUpPatientIds = useMemo(() => {
+    return new Set(followUpsDue.map((f) => f.patientId).filter(Boolean));
+  }, [followUpsDue]);
 
   const currentPatients = useMemo(() => {
     if (selectedDoctorFilter === 'all') return activePatientsAllDoctors;
@@ -418,6 +431,10 @@ export function QueueList({
                 }
                 const isLate = lateMinutes > 0;
 
+                const isFollowUp =
+                  Boolean(p.patientDbId && followUpPatientIds.has(p.patientDbId)) ||
+                  (p.visitType || '').toLowerCase().includes('follow');
+
                 return (
                   <li key={p.id}>
                     <div
@@ -444,9 +461,17 @@ export function QueueList({
                               In Progress
                             </span>
                           )}
+                          {isFollowUp && (
+                            <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 whitespace-nowrap">
+                              Follow-Up
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-500">
                           Token {tokenDisplay} • Slot: {p.time}
+                          {p.doctorName && (
+                            <span className="font-medium text-slate-700"> • {p.doctorName}</span>
+                          )}
                         </p>
                       </div>
 
@@ -479,11 +504,6 @@ export function QueueList({
                           <li className="rounded-full border border-slate-200 px-3 py-0.5 text-[11px] font-normal text-slate-600 bg-white">
                             {isOnline ? 'Online (WhatsApp)' : 'Walk-in Visit'}
                           </li>
-                          {p.doctorName && (
-                            <li className="rounded-full border border-blue-200/70 bg-blue-50/70 px-3 py-0.5 text-[11px] font-medium text-[#2563EB]">
-                              {p.doctorName}
-                            </li>
-                          )}
                           {isUrgent && (
                             <li className="rounded-full border border-rose-200 bg-rose-50 px-3 py-0.5 text-[11px] font-medium text-rose-700">
                               Urgent Priority

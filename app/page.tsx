@@ -2605,7 +2605,17 @@ function DashboardContent() {
                           p.status !== 'Completed' &&
                           (!p.appointmentDate || p.appointmentDate === getTodayIST())
                       )}
-                      doctorId={activeDoctorId && activeDoctorId !== 'admin' ? activeDoctorId : undefined}
+                      doctorId={
+                        activeDoctorId && activeDoctorId !== 'admin'
+                          ? activeDoctorId
+                          : !isDoctorAdmin
+                          ? availableDoctors.find(
+                              (d) =>
+                                d.full_name.replace(/^dr\.?\s+/i, '').trim().toLowerCase() ===
+                                doctorProfile.name.replace(/^dr\.?\s+/i, '').trim().toLowerCase()
+                            )?.id
+                          : undefined
+                      }
                       doctorName={doctorProfile.name}
                       isDoctorAdmin={isDoctorAdmin}
                       doctors={availableDoctors.map((d) => ({ id: d.id, full_name: d.full_name }))}

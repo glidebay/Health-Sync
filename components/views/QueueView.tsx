@@ -14,7 +14,7 @@ import { Patient } from '@/types';
 import { DbDoctor } from '@/types/database';
 import { NumberedPagination } from '@/components/ui/pagination';
 import { formatPatientToken } from '@/lib/utils';
-import { fetchPatientAppointmentsFromDb } from '@/lib/supabaseService';
+import { fetchPatientAppointmentsFromDb, fetchFollowUpDuePatients, FollowUpDueItem } from '@/lib/supabaseService';
 import { supabase } from '@/lib/supabaseClient';
 import { EcgActionLoader } from '@/components/loading/EcgActionLoader';
 import { useClinic } from '@/context/ClinicContext';
@@ -104,6 +104,7 @@ export function QueueView({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [rescheduleTarget, setRescheduleTarget] = useState<Patient | null>(null);
+  const [followUpsDue, setFollowUpsDue] = useState<FollowUpDueItem[]>([]);
 
   const lateGraceMins = useMemo(() => {
     const n = Number(config?.late_grace_period_mins);
@@ -139,16 +140,24 @@ export function QueueView({
             await supabase.rpc('process_late_arrivals_and_unattended', {
               p_location_id: locationId || null,
             });
-          } catch {}
+          } catch { }
         }
-        const fetchedPatients = await fetchPatientAppointmentsFromDb({
-          date: selectedDate,
-          status: 'All',
-          doctorId: effectiveDoctorId,
-          locationId,
-          clinicId,
-        });
+        const [fetchedPatients, fetchedFollowUps] = await Promise.all([
+          fetchPatientAppointmentsFromDb({
+            date: selectedDate,
+            status: 'All',
+            doctorId: effectiveDoctorId,
+            locationId,
+            clinicId,
+          }),
+          fetchFollowUpDuePatients({
+            date: selectedDate,
+            locationId,
+            clinicId,
+          }),
+        ]);
         setDbPatients(fetchedPatients);
+        setFollowUpsDue(fetchedFollowUps);
       } catch (err) {
         console.warn('Error fetching doctor queue for date from DB:', err);
       } finally {
@@ -192,6 +201,10 @@ export function QueueView({
     if (!effectiveDoctorId) return base;
     return base.filter((p) => p.doctorId === effectiveDoctorId);
   }, [dbPatients, queue, effectiveDoctorId]);
+
+  const followUpPatientIds = useMemo(() => {
+    return new Set(followUpsDue.map((f) => f.patientId).filter(Boolean));
+  }, [followUpsDue]);
 
   const currentPatients = useMemo(() => {
     const parseSlotMinutes = (t?: string): number => {
@@ -266,8 +279,8 @@ export function QueueView({
               {effectiveDoctorId && (doctorName || doctors.find((d) => d.id === effectiveDoctorId)?.full_name)
                 ? ` • Dr. ${(doctors.find((d) => d.id === effectiveDoctorId)?.full_name || doctorName || '').replace(/^Dr\.\s*/i, '')}`
                 : isDoctorAdmin
-                ? ' • All Doctors'
-                : ''}
+                  ? ' • All Doctors'
+                  : ''}
             </span>
             <h2 className="mt-1.5 text-base sm:text-lg font-semibold text-[#16191E]">
               Doctor Consultation Queue
@@ -404,15 +417,18 @@ export function QueueView({
                   doctors.find((d) => d.id === p.doctorId);
                 const assignedDocLabel = assignedDoc?.full_name || (p as any).doctorName || '';
 
+                const isFollowUp =
+                  Boolean(p.patientDbId && followUpPatientIds.has(p.patientDbId)) ||
+                  (p.visitType || '').toLowerCase().includes('follow');
+
                 return (
                   <li key={p.id}>
                     <div
                       onClick={() => !isCompleted && onStartConsultation(p.id, p)}
-                      className={`group grid grid-cols-1 gap-4 py-5 sm:py-6 transition-colors sm:grid-cols-[2.75rem_1fr_auto] sm:gap-6 lg:grid-cols-[2.75rem_1fr_1.5fr_auto] lg:gap-10 items-start sm:items-center ${
-                        isCompleted
-                          ? 'opacity-55 cursor-default'
-                          : 'cursor-pointer hover:bg-slate-50/70 -mx-6 sm:-mx-8 px-6 sm:px-8'
-                      }`}
+                      className={`group grid grid-cols-1 gap-4 py-5 sm:py-6 transition-colors sm:grid-cols-[2.75rem_1fr_auto] sm:gap-6 lg:grid-cols-[2.75rem_1fr_1.5fr_auto] lg:gap-10 items-start sm:items-center ${isCompleted
+                        ? 'opacity-55 cursor-default'
+                        : 'cursor-pointer hover:bg-slate-50/70 -mx-6 sm:-mx-8 px-6 sm:px-8'
+                        }`}
                     >
                       {/* Index */}
                       <span className="text-xs font-medium text-slate-400 tabular-nums sm:pt-0.5">
@@ -429,6 +445,11 @@ export function QueueView({
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                               In Progress
+                            </span>
+                          )}
+                          {isFollowUp && (
+                            <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 whitespace-nowrap">
+                              Follow-Up
                             </span>
                           )}
                         </div>
