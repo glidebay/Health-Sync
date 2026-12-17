@@ -207,7 +207,9 @@ export function SettingsView({
 
   const [baseClinicConfig, setBaseClinicConfig] = useState<Partial<AppConfig>>({});
   const [edits, setEdits] = useState<Partial<AppConfig>>({});
-  const [activeCategory, setActiveCategory] = useState<string>(CATEGORIES[0].id);
+  const [activeCategory, setActiveCategory] = useState<string>(() =>
+    isAdmin ? CATEGORIES[0].id : 'Doctor & Quota Controls'
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingBranch, setIsLoadingBranch] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -217,10 +219,18 @@ export function SettingsView({
 
   const availableCategories = useMemo(() => {
     if (!isAdmin) {
-      return CATEGORIES.filter((c) => c.id !== 'Multi-Branch & Locations');
+      return CATEGORIES.filter((c) =>
+        ['Doctor & Quota Controls', 'Shifts & Holidays', 'Custom Prescription'].includes(c.id)
+      );
     }
     return CATEGORIES;
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!availableCategories.some((c) => c.id === activeCategory) && availableCategories[0]) {
+      setActiveCategory(availableCategories[0].id);
+    }
+  }, [availableCategories, activeCategory]);
 
   // Fetch unified branch & clinic settings from Supabase on mount / branch switch
   useEffect(() => {

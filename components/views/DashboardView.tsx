@@ -104,7 +104,7 @@ export function DashboardView({
   const [pavilionSummary, setPavilionSummary] = useState<any>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
-  const [activeTooltipIndex, setActiveTooltipIndex] = useState<number>(6);
+  const [activeTooltipIndex, setActiveTooltipIndex] = useState<number | null>(null);
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
 
   const lateGraceMins = useMemo(() => {

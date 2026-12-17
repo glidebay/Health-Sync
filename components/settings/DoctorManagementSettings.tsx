@@ -324,6 +324,17 @@ export function DoctorManagementSettings({
     }
   };
 
+  if (!isAdminUser) {
+    return (
+      <div className="bg-white rounded-2xl border border-[#ECEEF2] p-8 text-center shadow-2xs">
+        <h3 className="text-base font-semibold text-[#16191E]">Admin Access Required</h3>
+        <p className="text-xs text-slate-500 mt-1">
+          Only Clinic Administrators can view doctor PINs or manage doctor profiles.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <EcgActionLoader isLoading={isLoading} fullscreen={true} />

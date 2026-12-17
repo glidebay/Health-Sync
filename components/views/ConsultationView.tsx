@@ -287,7 +287,7 @@ export function ConsultationView({
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center flex-wrap gap-2">
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                    Token {medicalProfile?.patient?.display_id ? `P${medicalProfile.patient.display_id}` : formatPatientToken(activePatient)} • Slot {activePatient.time}
+                    Token {formatPatientToken(activePatient) !== '--' ? formatPatientToken(activePatient) : (medicalProfile?.patient?.display_id ? `P${medicalProfile.patient.display_id}` : '--')} • Slot {activePatient.time}
                   </span>
                   {medicalProfile?.patient?.is_vip && (
                     <span className="rounded-full bg-amber-50 border border-amber-200/70 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
