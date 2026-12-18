@@ -21,7 +21,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #4785ff;outline-offset:4p
 button{font:inherit;cursor:pointer;color:inherit}
 ul{padding:0;list-style:none}
 .footer{overflow:hidden;position:relative;border-top:1px solid #e8e8e8}
-.wrapper{position:relative;width:92%;max-width:1536px;margin:auto;padding:80px 0 40px}
+.wrapper{position:relative;width:92%;max-width:1536px;margin:auto;padding:48px 0 28px}
 .watermark{position:absolute;bottom:0;left:50%;width:700px;height:auto;transform:translate(-50%,66.666667%);opacity:.05;pointer-events:none;user-select:none}
 .footer-content{position:relative;z-index:1}
 .main-row{display:flex;flex-direction:column;gap:48px}
