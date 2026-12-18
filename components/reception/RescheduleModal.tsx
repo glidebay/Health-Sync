@@ -86,12 +86,22 @@ export function RescheduleModal({
 
   const otherWaitingPatients = useMemo(() => {
     if (!patient) return [];
-    return queue.filter((p) => p.id !== patient.id && p.status === 'Waiting');
+    const targetDocId = (patient as any).doctorId;
+    return queue.filter(
+      (p) =>
+        p.id !== patient.id &&
+        p.status === 'Waiting' &&
+        (!targetDocId || !p.doctorId || p.doctorId === targetDocId)
+    );
   }, [queue, patient]);
 
   useEffect(() => {
-    if (otherWaitingPatients.length > 0 && !readyPatientId) {
-      setReadyPatientId(otherWaitingPatients[0].id);
+    if (otherWaitingPatients.length > 0) {
+      if (!readyPatientId || !otherWaitingPatients.some((p) => p.id === readyPatientId)) {
+        setReadyPatientId(otherWaitingPatients[0].id);
+      }
+    } else if (readyPatientId) {
+      setReadyPatientId('');
     }
   }, [otherWaitingPatients, readyPatientId]);
 

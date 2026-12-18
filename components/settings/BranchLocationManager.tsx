@@ -23,6 +23,9 @@ import { DbClinicLocation } from '@/types/database';
 import { fetchClinicLocations } from '@/lib/supabaseService';
 import { supabase } from '@/lib/supabaseClient';
 import EcgActionLoader from '@/components/loading/EcgActionLoader';
+import { useClinic } from '@/context/ClinicContext';
+import { PLAN_CONFIG } from '@/lib/planFeatures';
+import { UpgradePlanModal } from '@/components/modals/UpgradePlanModal';
 
 interface BranchLocationManagerProps {
   currentLocationId?: string;
@@ -87,7 +90,15 @@ export function BranchLocationManager({
     loadLocations();
   }, [clinicId]);
 
+  const { planTier } = useClinic();
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+
   const handleOpenAdd = () => {
+    const maxBranches = PLAN_CONFIG[planTier].maxBranches;
+    if (locations.length >= maxBranches) {
+      setShowUpgradeModal(true);
+      return;
+    }
     setEditingLoc(null);
     setFormName('');
     setFormCode(`HS-LOC-${Math.floor(100 + Math.random() * 900)}`);
@@ -572,6 +583,15 @@ export function BranchLocationManager({
           </div>
         )}
       </AnimatePresence>
+
+      <UpgradePlanModal
+        isOpen={showUpgradeModal}
+        onClose={() => setShowUpgradeModal(false)}
+        currentTier={planTier}
+        requiredTier={planTier === 'basic' ? 'advanced' : 'pro'}
+        featureName="Additional Clinic Branches"
+        reason={`Your ${PLAN_CONFIG[planTier].label} plan allows up to ${PLAN_CONFIG[planTier].maxBranches} branch(es). Upgrade to add more branches.`}
+      />
     </div>
   );
 }

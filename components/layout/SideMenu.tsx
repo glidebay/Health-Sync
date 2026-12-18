@@ -6,6 +6,7 @@ import { Lock, LogOut, ShieldCheck, CheckCircle2, LucideIcon } from 'lucide-reac
 import { NavSection } from '@/types';
 import { navItemVariants } from '@/lib/constants';
 import { useClinic } from '@/context/ClinicContext';
+import { canAccessNavSection, getRequiredTierForSection } from '@/lib/planFeatures';
 
 export interface NavItemConfig {
   id: NavSection;
@@ -49,18 +50,22 @@ export function SideMenu({
   branchName,
   clinicLogoUrl,
 }: SideMenuProps) {
-  const { config } = useClinic();
+  const { config, planTier } = useClinic();
+  const isConfigSynced =
+    !clinicName ||
+    !config.clinic_name ||
+    config.clinic_name.trim().toLowerCase() === clinicName.trim().toLowerCase();
   const displayClinicName =
-    (config.clinic_name && config.clinic_name !== 'HealthSync Clinic' ? config.clinic_name.trim() : '') ||
     (clinicName && clinicName.trim()) ||
+    (isConfigSynced && config.clinic_name && config.clinic_name !== 'HealthSync Clinic' ? config.clinic_name.trim() : '') ||
     'HealthSync';
   const displayBranchName =
-    (config.branch_name && config.branch_name.trim()) ||
     (branchName && branchName.trim()) ||
+    (isConfigSynced && config.branch_name && config.branch_name.trim()) ||
     'CLMS Pavilion';
   const displayLogoUrl =
-    (config.branch_logo_url && config.branch_logo_url.trim()) ||
-    (config.logo_url && config.logo_url !== '/assets/logo.png' ? config.logo_url.trim() : '') ||
+    (isConfigSynced && config.branch_logo_url && config.branch_logo_url.trim()) ||
+    (isConfigSynced && config.logo_url && config.logo_url !== '/assets/logo.png' ? config.logo_url.trim() : '') ||
     (clinicLogoUrl && clinicLogoUrl.trim()) ||
     '/images/healthsync-logo.png';
   return (
@@ -79,8 +84,8 @@ export function SideMenu({
           }}
           className="bg-white border-r border-[#ECEEF2] h-screen sticky top-0 no-print overflow-hidden flex-shrink-0 z-30"
         >
-          <div className="w-[260px] min-w-[260px] py-6 px-4.5 flex flex-col justify-between h-full overflow-hidden">
-            <div className="flex flex-col space-y-6">
+          <div className="w-[260px] min-w-[260px] py-5 px-4.5 flex flex-col justify-between h-full overflow-hidden">
+            <div className="flex flex-col space-y-5 min-h-0 flex-1 overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <motion.div variants={navItemVariants} className="flex items-center justify-between px-1">
                 <div className="flex items-center space-x-3 min-w-0 flex-1">
                   <motion.div
@@ -115,7 +120,9 @@ export function SideMenu({
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeSection === item.id;
-                  const isLocked = item.reqAuth && !isLoggedIn && requireDoctorPin;
+                  const isPlanLocked = !canAccessNavSection(planTier, item.id);
+                  const requiredTier = isPlanLocked ? getRequiredTierForSection(item.id) : null;
+                  const isLocked = isPlanLocked || (item.reqAuth && !isLoggedIn && requireDoctorPin);
 
                   return (
                     <motion.div key={item.id} variants={navItemVariants}>
@@ -144,10 +151,16 @@ export function SideMenu({
                             <span className="truncate">{item.label}</span>
                           </div>
                           <div className="flex items-center space-x-2 flex-shrink-0">
-                            {item.badge && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 uppercase tracking-wider">
-                                {item.badge}
+                            {requiredTier ? (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 uppercase tracking-wider">
+                                {requiredTier === 'advanced' ? 'Adv' : 'Pro'}
                               </span>
+                            ) : (
+                              item.badge && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 uppercase tracking-wider">
+                                  {item.badge}
+                                </span>
+                              )
                             )}
                             {isLocked && <Lock className="w-3.5 h-3.5 text-[#8A909D]" />}
                           </div>

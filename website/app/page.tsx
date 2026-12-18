@@ -62,7 +62,9 @@ export default function CapWebsitePage() {
       <div className="hero-and-recorder-root"><HeroAndRecorder /></div>
       <div className="instant-mode-root"><InstantMode /></div>
       <div className="studio-mode-root"><StudioMode /></div>
+      {/* WINDOWS_APP_HIDDEN: Uncomment when Windows Desktop App is ready (see WINDOWS_DESKTOP_GUIDE.md)
       <div className="download-call-to-action-root"><DownloadCallToAction /></div>
+      */}
       <div className="screenshot-mode-root"><ScreenshotMode /></div>
       <div className="cap-ai-root"><CapAi /></div>
       <div className="recording-ownership-and-root"><RecordingOwnershipAnd /></div>

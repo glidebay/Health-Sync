@@ -26,6 +26,8 @@ import { DbClinicLocation } from '@/types/database';
 import { EcgActionLoader } from '@/components/loading/EcgActionLoader';
 import { useClinic } from '@/context/ClinicContext';
 import { getCurrencySymbol } from '@/lib/utils';
+import { PLAN_CONFIG } from '@/lib/planFeatures';
+import { UpgradePlanModal } from '@/components/modals/UpgradePlanModal';
 
 export const CLINIC_OPTIONS = [
   {
@@ -138,7 +140,8 @@ export function DoctorManagementSettings({
     );
   }, [selectedClinicId, clinicList]);
 
-  const { config } = useClinic();
+  const { config, planTier } = useClinic();
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const currencySymbol = getCurrencySymbol(config?.currency_symbol);
   const [doctors, setDoctors] = useState<DoctorWithBranches[]>([]);
   const [branches, setBranches] = useState<DbClinicLocation[]>([]);
@@ -200,6 +203,11 @@ export function DoctorManagementSettings({
   }, [doctors, isAdminUser, lockedLocationId]);
 
   const handleOpenAdd = () => {
+    const maxDoctors = PLAN_CONFIG[planTier].maxDoctors;
+    if (doctors.length >= maxDoctors) {
+      setShowUpgradeModal(true);
+      return;
+    }
     setEditingDoctor(null);
     setFormName('');
     setFormSpec(SPECIALIZATION_OPTIONS[0]);
@@ -323,6 +331,17 @@ export function DoctorManagementSettings({
       setIsLoading(false);
     }
   };
+
+  if (!isAdminUser) {
+    return (
+      <div className="bg-white rounded-2xl border border-[#ECEEF2] p-8 text-center shadow-2xs">
+        <h3 className="text-base font-semibold text-[#16191E]">Admin Access Required</h3>
+        <p className="text-xs text-slate-500 mt-1">
+          Only Clinic Administrators can view doctor PINs or manage doctor profiles.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -739,6 +758,15 @@ export function DoctorManagementSettings({
           </div>
         )}
       </AnimatePresence>
+
+      <UpgradePlanModal
+        isOpen={showUpgradeModal}
+        onClose={() => setShowUpgradeModal(false)}
+        currentTier={planTier}
+        requiredTier={planTier === 'basic' ? 'advanced' : 'pro'}
+        featureName="Additional Doctors"
+        reason={`Your ${PLAN_CONFIG[planTier].label} plan allows up to ${PLAN_CONFIG[planTier].maxDoctors} doctor(s). Upgrade to add more doctors.`}
+      />
     </div>
   );
 }

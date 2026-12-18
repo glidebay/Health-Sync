@@ -19,6 +19,7 @@ import { getAppConfigLocal, fetchAppConfigDb, saveAppointmentPrescriptionPdfDb }
 import { generatePrescriptionPdfBytes, triggerPdfDownload } from '@/lib/rxPdfGenerator';
 import { supabase } from '@/lib/supabaseClient';
 import { printDocument } from '@/lib/desktopBridge';
+import { PLAN_CONFIG } from '@/lib/planFeatures';
 
 export interface PrescriptionPrintRecord {
   date: string;
@@ -236,7 +237,8 @@ export function PrescriptionPrintModal({
   printRecord,
   doctorProfile,
 }: PrescriptionPrintModalProps) {
-  const { config } = useClinic();
+  const { config, planTier } = useClinic();
+  const canUseCustomRx = PLAN_CONFIG[planTier].features.customRx;
   const [mounted, setMounted] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [savedPdfUrl, setSavedPdfUrl] = useState<string | null>(null);
@@ -282,9 +284,10 @@ export function PrescriptionPrintModal({
   const localConfig = useMemo(() => getAppConfigLocal(), [isOpen]);
 
   const resolvedConfig = liveBranchConfig || config;
-  const activeTemplateUrl =
-    resolvedConfig?.rx_template_url || config?.rx_template_url || localConfig?.rx_template_url || '';
-  const hasCustomTemplate = Boolean(activeTemplateUrl);
+  const activeTemplateUrl = canUseCustomRx
+    ? resolvedConfig?.rx_template_url || config?.rx_template_url || localConfig?.rx_template_url || ''
+    : '';
+  const hasCustomTemplate = canUseCustomRx && Boolean(activeTemplateUrl);
 
   const [printBackground, setPrintBackground] = useState<boolean>(() =>
     resolvedConfig?.rx_template_print_bg !== false
@@ -747,115 +750,125 @@ export function PrescriptionPrintModal({
                 )}
               </div>
             ) : (
-              <div id="printable-prescription-pad" className="p-6 sm:p-10 max-w-2xl mx-auto font-sans bg-white">
-                <div className="flex justify-between items-start border-b-2 border-[#16191E] pb-4 mb-6">
+              <div id="printable-prescription-pad" className="p-6 sm:p-10 max-w-2xl mx-auto font-sans bg-white text-black">
+                <div className="flex justify-between items-start border-b-2 border-black pb-4 mb-5 gap-4">
                   <div className="flex items-center space-x-3">
                     {config?.logo_url ? (
-                      <div className="w-12 h-12 rounded-xl border border-[#ECEEF2] overflow-hidden flex items-center justify-center p-1 bg-white flex-shrink-0">
+                      <div className="w-12 h-12 rounded-lg border border-black/20 overflow-hidden flex items-center justify-center p-1 bg-white flex-shrink-0">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={config.logo_url}
                           alt={config.clinic_name || 'Clinic Logo'}
-                          className="w-full h-full object-contain"
+                          className={`w-full h-full object-contain ${!canUseCustomRx ? 'grayscale contrast-125' : ''}`}
                         />
                       </div>
                     ) : (
-                      <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#2563EB] flex items-center justify-center flex-shrink-0">
-                        <HeartPulse className="w-6 h-6 stroke-[2.2]" />
+                      <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${!canUseCustomRx ? 'border border-black bg-white text-black font-bold text-sm' : 'bg-blue-50 text-[#2563EB]'}`}>
+                        {!canUseCustomRx ? 'Rx' : <HeartPulse className="w-6 h-6 stroke-[2.2]" />}
                       </div>
                     )}
                     <div>
-                      <h2 className="text-xl sm:text-2xl font-bold text-[#16191E]">
+                      <h2 className="text-xl sm:text-2xl font-bold text-black tracking-tight">
                         {config?.clinic_name || 'HealthSync Clinic'}
                       </h2>
-                      <p className="text-xs text-[#5E6470] font-medium">
+                      <p className="text-xs text-neutral-800 font-semibold">
                         {effectiveDoctor.name} • {effectiveDoctor.title}
                       </p>
                       {(config?.branch_address || config?.clinic_address || config?.branch_phone || config?.clinic_phone) && (
-                        <p className="text-[10px] text-[#8A909D] mt-0.5">
+                        <p className="text-[11px] text-neutral-600 mt-0.5">
                           {[config.branch_address || config.clinic_address, config.branch_phone || config.clinic_phone].filter(Boolean).join(' • ')}
                         </p>
                       )}
                     </div>
                   </div>
 
-                  <div className="text-right text-xs text-[#8A909D]">
-                    <p className="font-bold text-[#16191E]">{printRecord.date}</p>
+                  <div className="text-right text-xs text-neutral-700 flex-shrink-0">
+                    <p className="font-bold text-black">{printRecord.date}</p>
                     {printRecord.tokenNumber && (
-                      <p className="font-bold text-[#2563EB] mt-0.5">Token: {printRecord.tokenNumber}</p>
+                      <p className="font-bold text-black mt-0.5">Token: {printRecord.tokenNumber}</p>
                     )}
                   </div>
                 </div>
 
-                <div className="mb-6 flex flex-col gap-1 text-sm border border-[#ECEEF2] p-4 rounded-xl bg-[#F8F9FB]">
+                <div className="mb-5 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm border border-neutral-400 p-3.5 rounded-lg bg-white">
                   <p>
-                    <span className="font-bold text-[#16191E]">Patient:</span>
-                    <span className="ml-2 font-semibold text-[#16191E]">{printRecord.patientName}</span>
+                    <span className="font-bold text-black">Patient:</span>
+                    <span className="ml-2 font-semibold text-black">{printRecord.patientName}</span>
                   </p>
-                  <p>
-                    <span className="font-bold text-[#16191E]">Demographics:</span>
-                    <span className="ml-2 text-[#5E6470]">
-                      {printRecord.demographics}{' '}
-                      {printRecord.patientPhone ? `• Phone: ${printRecord.patientPhone}` : ''}
-                    </span>
+                  <p className="sm:text-right">
+                    <span className="font-bold text-black">Age / Gender:</span>
+                    <span className="ml-2 text-neutral-800">{printRecord.demographics}</span>
+                  </p>
+                  {printRecord.patientPhone && (
+                    <p className="sm:col-span-2">
+                      <span className="font-bold text-black">Phone:</span>
+                      <span className="ml-2 text-neutral-800">{printRecord.patientPhone}</span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="mb-5">
+                  <h3 className="font-bold text-black border-b border-black pb-1 mb-2 text-xs uppercase tracking-wider">
+                    Clinical Diagnostics &amp; Notes
+                  </h3>
+                  <p className="text-sm text-neutral-900 leading-relaxed whitespace-pre-line">
+                    {printRecord.diagnostics || '—'}
                   </p>
                 </div>
 
                 <div className="mb-6">
-                  <h3 className="font-bold text-[#16191E] border-b pb-1 mb-2 text-sm uppercase tracking-wider">
-                    Clinical Diagnostics & Notes
-                  </h3>
-                  <p className="text-sm text-[#5E6470] leading-relaxed">{printRecord.diagnostics}</p>
-                </div>
-
-                <div className="mb-8">
-                  <h3 className="font-bold text-[#16191E] border-b pb-1 mb-3 text-sm uppercase tracking-wider">
+                  <h3 className="font-bold text-black border-b border-black pb-1 mb-3 text-xs uppercase tracking-wider">
                     Prescription (Rx)
                   </h3>
                   {printRecord.items && printRecord.items.length > 0 ? (
-                    <ul className="space-y-3 text-sm text-[#16191E]">
+                    <ul className="divide-y divide-neutral-300 border-b border-neutral-300 text-sm text-black">
                       {printRecord.items.map((p, idx) => (
                         <li
                           key={idx}
-                          className="flex justify-between items-center border-b border-gray-100 pb-2 gap-2"
+                          className="flex justify-between items-start py-2.5 gap-3"
                         >
-                          <div>
-                            <span className="font-bold">{p.med.brand}</span>
-                            <span className="text-xs text-[#8A909D] block uppercase">{p.med.generic}</span>
+                          <div className="min-w-0">
+                            <span className="font-bold text-black">
+                              {idx + 1}. {p.med.brand}
+                            </span>
+                            <span className="text-[11px] text-neutral-600 block uppercase pl-4">
+                              {p.med.generic}
+                            </span>
                             {p.dosage && (
-                              <span className="text-xs text-[#2563EB] font-medium block mt-0.5">
-                                Dosage: {p.dosage}
+                              <span className="text-xs text-black font-medium block mt-0.5 pl-4">
+                                Sig: {p.dosage.replace(/^\+\s*/, '')}
                               </span>
                             )}
                           </div>
-                          <span className="font-bold bg-gray-100 px-3 py-1 rounded-lg flex-shrink-0 text-xs">
-                            Dispense: {p.qty}
+                          <span className="font-bold border border-black px-2.5 py-0.5 rounded flex-shrink-0 text-xs text-black bg-white">
+                            Qty: {p.qty}
                           </span>
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p className=" text-xs text-[#8A909D]">No medication prescribed during this visit.</p>
+                    <p className="text-xs text-neutral-600">No medication prescribed during this visit.</p>
                   )}
                 </div>
 
-
                 {printRecord?.nextVisitDate && (
-                  <div className="mt-4 p-3 bg-blue-50/70 border border-blue-200/80 rounded-xl text-xs font-semibold text-blue-900 flex items-center justify-between">
+                  <div className="mt-4 p-3 border border-black rounded-lg bg-white text-xs font-semibold text-black flex items-center justify-between">
                     <span>Next Review / Follow-Up Visit Scheduled:</span>
                     <span className="font-bold">{printRecord.nextVisitDate}</span>
                   </div>
                 )}
 
                 <div className="mt-12 sm:mt-16 text-right">
-                  <div className="border-t border-gray-400 inline-block pt-2 pr-16 text-sm font-semibold">
+                  <div className="border-t border-black inline-block pt-2 pr-14 text-sm font-semibold text-black">
                     <p>{effectiveDoctor.name}</p>
-                    <p className="text-xs text-[#8A909D] font-normal">{effectiveDoctor.regNo ? `Reg: ${effectiveDoctor.regNo} • ` : ''}Authorized Medical Practitioner</p>
+                    <p className="text-xs text-neutral-700 font-normal">
+                      {effectiveDoctor.regNo ? `Reg: ${effectiveDoctor.regNo} • ` : ''}Authorized Medical Practitioner
+                    </p>
                   </div>
                 </div>
 
                 {config?.rx_footer_text && (
-                  <div className="mt-8 pt-4 border-t border-[#ECEEF2] text-center text-xs text-[#8A909D]">
+                  <div className="mt-8 pt-3 border-t border-neutral-300 text-center text-xs text-neutral-700">
                     {config.rx_footer_text}
                   </div>
                 )}
