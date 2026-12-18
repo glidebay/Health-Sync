@@ -82,7 +82,7 @@ function Icon({ type }) {
 
 export default function App() {
   const [copied, setCopied] = useState(false);
-  const [showFlow, setShowFlow] = useState(false);
+  const [showFlow, setShowFlow] = useState(true);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const timer = useRef();
 
@@ -118,17 +118,17 @@ export default function App() {
             <div className="copy">
               <span className="eyebrow">
                 <Icon type="sheet" />
-                Medicine Master Import · CSV &amp; Excel
+                HealthSync · MedicineCsvImportModal
               </span>
               <h2 id="migration-title">Import your existing medicine &amp; batch catalog</h2>
               <p>
-                Upload your pharmacy <code>.csv</code> or <code>.xlsx</code> formulary. HealthSync maps brands, generic compositions, SKUs, expiry dates, and restocks existing batches straight into FEFO inventory.
+                Upload any pharmacy <code>.csv</code> or <code>.xlsx</code> file. HealthSync auto-detects brand, generic molecule, SKU, batch, and expiry columns, lets staff fix rows inline, and streams 500-row chunks directly into FEFO stock.
               </p>
               <div className="cap-pills">
                 <span>CSV / XLSX / XLS</span>
-                <span>SKU &amp; Barcode Match</span>
-                <span>Restock Existing Batches</span>
-                <span>Error Audit Export</span>
+                <span>Inline Row Editor</span>
+                <span>500-Row Streaming</span>
+                <span>Error CSV Export</span>
               </div>
             </div>
 
@@ -139,7 +139,7 @@ export default function App() {
                 aria-expanded={showFlow}
                 onClick={() => setShowFlow((prev) => !prev)}
               >
-                {showFlow ? 'Hide Import Pipeline' : 'Preview 3-Step CSV Import'}
+                {showFlow ? 'Hide 3-Step Import' : 'Preview 3-Step CSV Import'}
                 <Icon type="arrow" />
               </button>
 
@@ -148,8 +148,8 @@ export default function App() {
                   <Icon type="tag" />
                 </span>
                 <span className="offer-text">
-                  <strong>Onboarding Desk</strong>
-                  <span> · Call or Copy</span>
+                  <strong>Day-1 Onboarding</strong>
+                  <span> · Support</span>
                 </span>
                 <button
                   type="button"

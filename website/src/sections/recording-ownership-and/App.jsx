@@ -5,11 +5,11 @@ const modes = [
   {
     label: '1. Branch & PIN',
     name: 'Clinic Gateway & 4-Digit PIN',
-    note: '?clinic=aster-prime-clinic · Split Login',
+    note: '?clinic=healthsync-clinic · Split Login',
     path: 'resolve_clinic_gateway() · Branch Locked',
     lead: 'Step 1 · Branch & PIN.',
-    body: 'Staff pick their Aster Prime branch and unlock the workstation with a 4-digit security PIN.',
-    voice: 'Step one: Clinic Branch Selection and PIN Security. Staff select their Aster Prime Clinic branch and unlock their isolated workstation using a four-digit security PIN.',
+    body: 'Staff pick their HealthSync branch and unlock the workstation with a 4-digit security PIN.',
+    voice: 'Step one: Clinic Branch Selection and PIN Security. Staff select their HealthSync Clinic branch and unlock their isolated workstation using a four-digit security PIN.',
     fileName: 'step-1-branch-pin.live',
     fileMeta: 'Step 1 · Gateway & Isolation',
   },
@@ -129,13 +129,13 @@ function StepPreview({
         <div className="sc-bar">
           <span className="sc-brand">
             <img src="/images/healthsync-logo.png" alt="HealthSync" />
-            <b>Aster Prime · Branch &amp; PIN</b>
+            <b>HealthSync · Branch &amp; PIN</b>
           </span>
           <small className="green">RLS Locked</small>
         </div>
         <div className="sc-pin-body">
           <div className="sc-stats">
-            <div><small>Clinic</small><b>Aster</b></div>
+            <div><small>Clinic</small><b>HealthSync</b></div>
             <div><small>Branch</small><b>Main</b></div>
             <div><small>Access</small><b>Admin</b></div>
           </div>
@@ -144,7 +144,7 @@ function StepPreview({
             <div className="sc-pin-dots"><i /><i /><i /><i /></div>
           </div>
           <div className="sc-inv-foot">
-            <span>Split-Screen Login · ?clinic=aster-prime-clinic</span>
+            <span>Split-Screen Login · ?clinic=healthsync-clinic</span>
           </div>
         </div>
       </div>
@@ -645,7 +645,7 @@ export default function App() {
 
           <ul className="features">
             {[
-              ['lock', '1. Branch & 4-Digit PIN.', 'Split-screen clinic selection (?clinic=aster-prime-clinic) and 4-digit PIN lock isolate every branch.'],
+              ['lock', '1. Branch & 4-Digit PIN.', 'Split-screen clinic selection (?clinic=healthsync-clinic) and 4-digit PIN lock isolate every branch.'],
               ['queue', '2–3. WhatsApp, /ticket & Shift.', 'Self-booking, prefilled /request links, walk-in queue, +15m..+60m shifts, and vacant-gap promotion.'],
               ['heart', '4–5. Consult, Chat & FEFO.', 'Doctor PIN charts, Doctor Chat, calibrated A4 silent Rx, Shortbook POs, GRN intake, and Expiry Returns.'],
               ['drive', '6. Logs, Doctors & 9 Settings.', 'Visit Logs, Doctor Management, and live configuration across all 9 branch settings categories.'],

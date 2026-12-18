@@ -24,24 +24,24 @@ export function LegalModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4"
         >
           <motion.div
             initial={{ opacity: 0, y: 20, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.97 }}
-            className="w-full max-w-2xl max-h-[85vh] rounded-3xl border border-white/15 bg-[#0D1322] text-slate-200 shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-2xl max-h-[85vh] rounded-3xl border border-slate-200 bg-white text-slate-700 shadow-2xl flex flex-col overflow-hidden"
           >
             {/* Header */}
-            <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4">
+            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => onChangeTab("privacy")}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
                     activeTab === "privacy"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white/5 text-slate-400 hover:text-white"
+                      ? "bg-[#111] text-white shadow-xs"
+                      : "bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100"
                   }`}
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
@@ -52,8 +52,8 @@ export function LegalModal({
                   onClick={() => onChangeTab("terms")}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
                     activeTab === "terms"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white/5 text-slate-400 hover:text-white"
+                      ? "bg-[#111] text-white shadow-xs"
+                      : "bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100"
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5" />
@@ -63,17 +63,18 @@ export function LegalModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
+                className="w-8 h-8 rounded-lg hover:bg-slate-200/70 flex items-center justify-center text-slate-500 hover:text-slate-900 cursor-pointer transition"
+                aria-label="Close legal modal"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Content */}
-            <div className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
+            <div className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-600 leading-relaxed">
               {activeTab === "privacy" ? (
                 <>
-                  <h3 className="text-lg font-bold text-white">
+                  <h3 className="text-lg font-bold text-[#111]">
                     HealthSync Privacy Policy
                   </h3>
                   <p>
@@ -81,7 +82,7 @@ export function LegalModal({
                     strict tenant and branch isolation. Your clinic owns 100% of
                     its patient, prescription, appointment, and inventory records.
                   </p>
-                  <ul className="list-disc pl-5 space-y-2">
+                  <ul className="list-disc pl-5 space-y-2 [&_strong]:text-slate-900">
                     <li>
                       <strong>Multi-Clinic Isolation:</strong> Every clinic and
                       branch is scoped by unique identifiers and PostgreSQL
@@ -108,7 +109,7 @@ export function LegalModal({
                 </>
               ) : (
                 <>
-                  <h3 className="text-lg font-bold text-white">
+                  <h3 className="text-lg font-bold text-[#111]">
                     HealthSync Terms &amp; Conditions
                   </h3>
                   <p>
@@ -116,7 +117,7 @@ export function LegalModal({
                     accessing the HealthSync web portal, you agree to the
                     following terms:
                   </p>
-                  <ul className="list-disc pl-5 space-y-2">
+                  <ul className="list-disc pl-5 space-y-2 [&_strong]:text-slate-900">
                     <li>
                       <strong>Authorized Clinical Use:</strong> HealthSync is
                       licensed exclusively to the subscribed clinic and its
@@ -142,13 +143,13 @@ export function LegalModal({
                 </>
               )}
 
-              <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                 <span>Customer Support: +91 9400033158</span>
                 <a
                   href="tel:+919400033158"
-                  className="inline-flex items-center gap-1.5 text-emerald-400 font-semibold hover:underline"
+                  className="inline-flex items-center gap-1.5 text-slate-900 font-semibold hover:underline"
                 >
-                  <Phone className="w-3.5 h-3.5" />
+                  <Phone className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Call 9400033158</span>
                 </a>
               </div>

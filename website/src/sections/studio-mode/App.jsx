@@ -2,45 +2,108 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 const sceneData = [
-  ['Queue', 6800, 'One-click consultation.', 'Aster Prime doctors click Consult directly from their queue with auto-focus on vitals, diagnostics, and Rx sign-off.'],
-  ['Layouts', 9200, 'Role-focused cabin views.', 'Switch seamlessly between Full Chart, Split Queue + Rx, Waiting Roster, and Silent Rx Print view.'],
-  ['Rx Notes', 8250, 'Structured e-Prescriptions.', 'Prescribe medicines with automatic dosage schedules (1-0-1), clinical notes, and next-visit follow-up reminders.'],
-  ['PIN Lock', 7200, 'Doctor PIN privacy.', 'Protect sensitive patient phone numbers and clinical history behind a 4-digit Doctor PIN with configurable auto-lock.'],
-  ['Themes', 8000, 'Multi-branch workspaces.', 'Run Indiranagar, Koramangala, and Main Branch workstations cleanly with ?clinic=aster-prime-clinic isolation.'],
+  [
+    'All 9 Tabs',
+    9400,
+    'All 9 SettingsView tabs.',
+    'Configure Identity & Branding, Custom Rx, Branches, Doctor & Quotas, Shifts & Holidays, Queue Logistics, WhatsApp & Comms, Pharmacy Safeguards & Security.',
+    'Welcome to HealthSync Settings. Admins configure nine modules across horizontal tabs: Identity and Branding, Custom Prescription, Branches and Locations, Doctor and Quotas, Weekly Shifts Holidays and Quota Overrides, Queue Logistics, WhatsApp and Comms with Phase 2 Interactive Chatbot, Pharmacy Safeguards with currency symbol, and Security and Access.',
+  ],
+  [
+    'Custom Rx & Branches',
+    9600,
+    'Letterhead calibrator & Multi-Branch URLs.',
+    'Calibrate 10 Rx fields with background print toggle, add branches with Gateway PINs, and copy per-branch Online Booking links.',
+    'Under Custom Prescription on Pro, upload your clinic letterhead, toggle pre-printed background printing, and position ten Rx coordinates via drag or arrow keys. Under Branches and Locations, set Gateway PINs, quotas, and copy per-branch Online Booking URLs for one branch on Basic, two on Advanced, or unlimited on Pro.',
+  ],
+  [
+    'Role Gate',
+    9200,
+    'Strict Role-Based Visibility.',
+    'Assistant (1004) sees no Settings; Doctor (1401/3222) accesses Edit Profile (+ PIN), Quotas, Shifts & Custom Rx; Admin (1000/3000/3111) sees full settings.',
+    'Role-based visibility protects every workstation. Assistants such as PIN 1004 have Settings hidden for reception and triage focus. Non-Admin Doctors like 1401 or 3222 access Edit Profile including personal PIN changes, Doctor and Quotas, Shifts and Holidays, and Custom Prescription when not on Basic. Clinic Admins see every permitted tab.',
+  ],
+  [
+    'Basic / Adv / Pro',
+    9400,
+    'Basic, Advanced & Pro plan gating.',
+    'Basic: 2 doctors, 1 branch, 1 device/PIN; Advanced: adds Pharmacy FEFO & Currency, 2 branches, 5 doctors, 3 devices; Pro: Custom Rx & Active PIN Devices.',
+    'Plan tiers scale from one codebase. Basic supports one branch, two doctors, and a single active device per PIN. Advanced adds Pharmacy Safeguards for FEFO auto-deduction, out-of-stock protection, low-stock thresholds, currency selection, two branches, five doctors, and three devices per PIN. Pro unlocks unlimited scale, Custom Prescription, WhatsApp alerts, and Active PIN Devices.',
+  ],
+  [
+    'Security & Devices',
+    9400,
+    'Audit Log, RLS Mode, PWA & Active Devices.',
+    'Manage Session Timeouts, PWA Offline Caching, Audit Logging Granularity, Row-Level Security Mode, and Pro list_active_pin_sessions Force Logout.',
+    'In Security and Access, manage idle Session Timeout Duration, PWA Offline Asset Caching, Audit Logging Granularity from Minimal to Detailed, and Strict or Permissive Row-Level Security mode. On the Pro Plan, Admins view live logged-in terminals via Active PIN Devices and run Refresh Devices or Force Logout anytime.',
+  ],
 ];
 
-const backgrounds = [
-  { backgroundImage: 'url("https://assets.21st.dev/42nd/studio/1854a15c804f63ab61c22812a099ca4dd0a642cb4436ab9c39789467e9ab9865/assets/rome.webp")' },
-  { backgroundImage: 'url("https://assets.21st.dev/42nd/studio/1854a15c804f63ab61c22812a099ca4dd0a642cb4436ab9c39789467e9ab9865/assets/santorini.webp")' },
-  { background: 'linear-gradient(135deg,#C3DCF8 0%,#DACBF9 55%,#F6D9EC 100%)' },
-  { background: '#1C1D21' },
-  { backgroundImage: 'url("https://assets.21st.dev/42nd/studio/1854a15c804f63ab61c22812a099ca4dd0a642cb4436ab9c39789467e9ab9865/assets/monaco.webp")' },
+const layoutNames = ['Settings + Dr.', 'Split Preview', 'Presenter Only', 'Full Settings'];
+const layouts = [
+  [[40, 40, 664, 385, 14], [548, 269, 164, 164, 82]],
+  [[28, 92, 432, 281, 14], [476, 92, 240, 281, 14]],
+  [[28, 92, 432, 281, 14], [0, 0, 744, 465, 0]],
+  [[40, 40, 664, 385, 14], [624, 345, 80, 80, 40]],
 ];
-const layoutNames = ['Queue & Chart', 'Split Rx View', 'Doctor Only', 'Full Chart'];
-const layouts = [[[40, 40, 664, 385, 10], [548, 269, 164, 164, 82]], [[28, 92, 432, 281, 10], [476, 92, 240, 281, 14]], [[28, 92, 432, 281, 10], [0, 0, 744, 465, 0]], [[40, 40, 664, 385, 10], [624, 345, 80, 80, 40]]];
+
+const HORIZONTAL_TABS = [
+  { id: 'identity', label: 'Identity & Branding', tier: 'basic', docVisible: false },
+  { id: 'custom_rx', label: 'Custom Prescription', tier: 'pro', docVisible: true },
+  { id: 'branches', label: 'Branches & Locations', tier: 'advanced', docVisible: false },
+  { id: 'quotas', label: 'Doctor & Quotas', tier: 'basic', docVisible: true },
+  { id: 'shifts', label: 'Shifts & Holidays', tier: 'basic', docVisible: true },
+  { id: 'queue', label: 'Queue Logistics', tier: 'basic', docVisible: false },
+  { id: 'whatsapp', label: 'WhatsApp & Comms', tier: 'pro', docVisible: false },
+  { id: 'pharmacy', label: 'Pharmacy Safeguards', tier: 'advanced', docVisible: false },
+  { id: 'security', label: 'Security & Access', tier: 'basic', docVisible: false },
+];
+
 const clamp = (x) => Math.max(0, Math.min(1, x));
-const smooth = (x) => { x = clamp(x); return x * x * x * (10 - 15 * x + 6 * x * x); };
+const smooth = (x) => {
+  const c = clamp(x);
+  return c * c * c * (10 - 15 * c + 6 * c * c);
+};
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = (t, a, b) => smooth((t - a) / (b - a));
 
 function Icon({ name }) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {name === 'Queue' ? <><circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5M7.5 10.5h6m-3-3v6" /></>
-        : name === 'Layouts' ? <><rect x="2" y="6" width="14" height="12" rx="2" /><path d="m16 10 6-3v10l-6-3" /></>
-        : name === 'Rx Notes' ? <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 10h2m4 0h4M7 14h6m3 0h1" /></>
-        : name === 'PIN Lock' ? <><path d="m3 3 18 18M9 5c6-2 11 3 13 7l-3 4M15 19C9 21 4 16 2 12l4-5" /><path d="M9 9a4 4 0 0 0 6 6" /></>
-        : name === 'Themes' ? <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m6 21 10-10 5 5" /></>
-        : name === 'text' ? <path d="M4 7V4h16v3M12 4v16m-4 0h8" />
-        : name === 'cursor' ? <path d="m4 3 16 7-7 2-2 8Z" />
-        : name === 'rotate' ? <><ellipse cx="12" cy="12" rx="10" ry="5" /><path d="M16 4C7-5 3 23 12 22m4-8 4 2-2 4" /></>
-        : name === 'scissors' ? <><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="m8 8 12 12M8 16 20 4" /></>
-        : name === 'download' ? <path d="M12 3v12m-5-5 5 5 5-5M3 15v6h18v-6" />
-        : name === 'user' ? <><circle cx="12" cy="8" r="5" /><path d="M4 22c0-10 16-10 16 0" /></>
-        : name === 'layers' ? <><path d="m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5" /></>
-        : name === 'crop' ? <path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14" />
-        : name === 'clap' ? <><path fill="currentColor" stroke="none" d="M2 10h20v11H2zm-1-5L20 0l2 6-19 5z" /><path stroke="#8b5cf6" d="m6 3 4 5m4-7 4 5" /></>
-        : <><path d="M12 22C-2 22-2 2 12 2c11 0 15 14 5 14h-3c-5 0 4 6-2 6Z" /><circle cx="8" cy="7" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="6" cy="13" r="1" /><circle cx="18" cy="10" r="1" /></>}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {name === 'All 9 Tabs' ? (
+        <>
+          <rect x="3" y="4" width="18" height="4" rx="1.5" />
+          <rect x="3" y="11" width="8.5" height="9" rx="1.5" />
+          <rect x="13.5" y="11" width="7.5" height="9" rx="1.5" />
+        </>
+      ) : name === 'Custom Rx & Branches' ? (
+        <>
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <path d="M14 2v6h6M8 13h8M8 17h5" />
+        </>
+      ) : name === 'Role Gate' ? (
+        <>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+        </>
+      ) : name === 'Basic / Adv / Pro' ? (
+        <>
+          <path d="m12 2 9 4.5-9 4.5-9-4.5L12 2Z" />
+          <path d="m3 12 9 4.5 9-4.5" />
+          <path d="m3 17.5 9 4.5 9-4.5" />
+        </>
+      ) : name === 'Security & Devices' ? (
+        <>
+          <rect x="3" y="11" width="18" height="11" rx="2" />
+          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+        </>
+      ) : (
+        <>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+        </>
+      )}
     </svg>
   );
 }
@@ -49,52 +112,440 @@ function LayoutIcon({ i }) {
   return (
     <svg viewBox="0 0 24 18" aria-hidden="true">
       <rect x="1" y="1" width="22" height="16" rx="3" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      {i === 0 ? <><rect x="4" y="4" width="11" height="8" rx="1" fill="currentColor" opacity=".35" /><circle cx="17.5" cy="12.5" r="2.6" fill="currentColor" /></>
-        : i === 1 ? <><rect x="3.5" y="5" width="9" height="8" rx="1" fill="currentColor" opacity=".35" /><rect x="14" y="5" width="6.5" height="8" rx="1.2" fill="currentColor" /></>
-        : i === 2 ? <circle cx="12" cy="8" r="4" fill="currentColor" />
-        : <rect x="4" y="4" width="16" height="10" rx="1" fill="currentColor" opacity=".35" />}
+      {i === 0 ? (
+        <>
+          <rect x="4" y="4" width="11" height="8" rx="1" fill="currentColor" opacity=".35" />
+          <circle cx="17.5" cy="12.5" r="2.6" fill="currentColor" />
+        </>
+      ) : i === 1 ? (
+        <>
+          <rect x="3.5" y="5" width="9" height="8" rx="1" fill="currentColor" opacity=".35" />
+          <rect x="14" y="5" width="6.5" height="8" rx="1.2" fill="currentColor" />
+        </>
+      ) : i === 2 ? (
+        <circle cx="12" cy="8" r="4" fill="currentColor" />
+      ) : (
+        <rect x="4" y="4" width="16" height="10" rx="1" fill="currentColor" opacity=".35" />
+      )}
     </svg>
   );
 }
 
-function Invoice({ sent = false, press = false, blur = 0 }) {
+function SettingsViewReplica({
+  activeTabId = 'identity',
+  roleMode = 'admin',
+  tierMode = 'pro',
+  toggleOn = true,
+  stepperVal = 15,
+  showUnsaved = false,
+  pressSave = false,
+  showUpgradeModal = false,
+  deviceRevoked = false,
+}) {
+  const rank = { basic: 0, advanced: 1, pro: 2 };
+  const pillList =
+    roleMode === 'assistant'
+      ? []
+      : roleMode === 'doctor'
+      ? [
+          { id: 'doctor_profile', label: 'Edit Profile · Dr. Harish', tier: 'basic' },
+          ...HORIZONTAL_TABS.filter((c) => c.docVisible && !(tierMode === 'basic' && c.id === 'custom_rx')),
+        ]
+      : HORIZONTAL_TABS;
+
+  const effectiveTab = activeTabId === 'doctor_profile' ? 'quotas' : activeTabId;
+
   return (
-    <div className="invoice">
-      <div className="chrome">
-        <div className="dots"><i /><i /><i /></div>
-        <div className="url">healthsync-amber.vercel.app/?clinic=aster-prime-clinic</div>
-        <span className="balance" />
+    <div className="sv-shell">
+      <div className="sv-window-bar">
+        <div className="sv-dots"><i /><i /><i /></div>
+        <div className="sv-brand-crumb">
+          <img src="/images/healthsync-logo.png" alt="HealthSync" />
+          <b>HealthSync Clinic</b>
+          <span>·</span>
+          <small>SettingsView.tsx</small>
+        </div>
+        <span className="sv-badge-role">
+          {roleMode === 'admin' ? 'Admin 1000' : roleMode === 'doctor' ? 'Doctor 1401' : 'Assistant 1004'} · {tierMode.toUpperCase()}
+        </span>
       </div>
-      <aside>
-        <div className="ledger"><b>H</b>Aster Prime</div>
-        <nav>
-          {['Dashboard', 'Assistant', 'Doctor Queue', 'Consultation', 'Pharmacy'].map((n) => (
-            <div key={n} className={n === 'Consultation' ? 'chosen' : ''}>{n}</div>
-          ))}
-        </nav>
-      </aside>
-      <div className="invoice-body">
-        <div className="breadcrumb">Aster Prime <span>/</span> Token #P014</div>
-        <h3>Ananya Menon (28F)</h3>
-        <div className="draft">{sent ? 'Printed' : 'Consulting'}</div>
-        {[
-          ['Doctor', 'Dr. Harish Kumar', 28, 88],
-          ['Phone', '+91 98470 11310', 180, 88],
-          ['Source', 'WhatsApp · 10:30 AM', 378, 88],
-          ['Stock Sync', 'FEFO Batch Deducted', 28, 268],
-        ].map(([label, value, left, top]) => (
-          <div key={label} className="field" style={{ left, top }}>
-            <label>{label}</label>
-            <div style={label === 'Phone' ? { filter: `blur(${blur}px)` } : {}}>{value}</div>
+
+      {roleMode === 'assistant' ? (
+        <div className="sv-body sv-assistant-center">
+          <div className="sv-gate-card">
+            <div className="sv-gate-ico">🔒</div>
+            <h4>Settings Gated for Assistant (1004)</h4>
+            <p>Reception &amp; Triage staff access Queue, Walk-ins &amp; Assistant Desk only. Settings requires Doctor (1401) or Admin (1000) login.</p>
           </div>
-        ))}
-        <div className="table-head"><span>Rx Medicine</span><span>Qty</span><span>Batch</span></div>
-        {[['Dolo 650mg (1-0-1)', '10', 'B105 · 11/27'], ['Amoxicillin 500mg', '10', 'A202 · 08/27']].map(([s, q, p], i) => (
-          <div className="table-row" key={s} style={{ top: 172 + i * 33 }}><span>{s}</span><span>{q}</span><span>{p}</span></div>
-        ))}
-        <div className="total"><span>FEFO</span><strong>Synced</strong></div>
-        <div className={'send ' + (sent ? 'sent' : '')} style={{ transform: `scale(${press ? 0.95 : 1})` }}>{sent ? 'Rx Printed ✓' : 'Complete & Print'}</div>
-      </div>
+        </div>
+      ) : (
+        <div className="sv-body">
+          <div className="sv-cat-bar">
+            {pillList.map((cat) => {
+              const isActive = cat.id === activeTabId;
+              const isLocked = rank[tierMode] < rank[cat.tier];
+              return (
+                <div
+                  key={cat.id}
+                  className={
+                    'sv-cat-pill ' +
+                    (isActive ? 'active ' : '') +
+                    (isLocked ? 'locked ' : '')
+                  }
+                >
+                  <i className="sv-cat-dot" />
+                  <span>{cat.label}</span>
+                  {isLocked && <em className="sv-lock-ico">🔒</em>}
+                </div>
+              );
+            })}
+          </div>
+
+          {effectiveTab === 'security' ? (
+            <div className="sv-sec-stack">
+              <div className="sv-grid-2">
+                <div className="sv-card">
+                  <div className="sv-card-top">
+                    <div>
+                      <span className="sv-num">01</span>
+                      <h4>Session Timeout, Audit Log &amp; RLS Mode</h4>
+                    </div>
+                    <span className="sv-pill-rule">Control Rule</span>
+                  </div>
+                  <p>Configure idle Session Timeout (15–120 mins), Audit Log Granularity, and RLS Enforce Mode.</p>
+                  <div className="sv-card-foot">
+                    <div className="sv-text-input">Timeout: 30m · Audit: Standard · RLS: Strict</div>
+                  </div>
+                </div>
+
+                <div className="sv-card">
+                  <div className="sv-card-top">
+                    <div>
+                      <span className="sv-num">02</span>
+                      <h4>Enable PWA Offline Asset Caching</h4>
+                    </div>
+                    <span className="sv-pill-set">Setting</span>
+                  </div>
+                  <p>Toggles offline service-worker asset caching on this clinic workstation.</p>
+                  <div className="sv-card-foot">
+                    <div className="sv-toggle-row">
+                      <span>Enabled</span>
+                      <div className="sv-switch on"><i /></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sv-devices-box">
+                <div className="sv-dev-header">
+                  <div>
+                    <h4>Plan &amp; Active PIN Devices ({tierMode.toUpperCase()} Plan)</h4>
+                    <p>
+                      {tierMode === 'basic'
+                        ? '1 concurrent device per PIN (single-device lock).'
+                        : tierMode === 'advanced'
+                        ? 'Up to 3 simultaneous devices per PIN (Reception + Doctor + Pharmacy).'
+                        : 'list_active_pin_sessions · Unlimited devices per PIN with Refresh & Force Logout.'}
+                    </p>
+                  </div>
+                  {tierMode === 'pro' && <span className="sv-refresh-btn">Refresh Devices</span>}
+                </div>
+                <div className="sv-dev-table">
+                  <div className="sv-dev-item">
+                    <div>
+                      <b>Windows · Chrome (Reception-01) • <span>ADMIN</span></b>
+                      <small>Last active: 10:42:18 AM</small>
+                    </div>
+                    <span className="sv-dev-ok">Active</span>
+                  </div>
+                  {tierMode !== 'basic' && (
+                    <div className="sv-dev-item">
+                      <div>
+                        <b>Windows · Edge (Cabin-01) • <span>DOCTOR</span></b>
+                        <small>Last active: 10:42:29 AM</small>
+                      </div>
+                      {tierMode === 'pro' ? (
+                        <span
+                          className={'sv-force-btn ' + (deviceRevoked ? 'revoked' : '')}
+                          style={{ transform: `scale(${pressSave ? 0.94 : 1})` }}
+                        >
+                          {deviceRevoked ? 'Session Revoked ✓' : 'Force Logout'}
+                        </span>
+                      ) : (
+                        <span className="sv-dev-ok">Active (2/3)</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : effectiveTab === 'whatsapp' ? (
+            <div className="sv-grid-2">
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div><span className="sv-num">01</span><h4>Enable WhatsApp Auto-Responder</h4></div>
+                  <span className="sv-pill-rule">Control Rule</span>
+                </div>
+                <p>Master ON/OFF switch for automated replies (still logs inbound messages when OFF).</p>
+                <div className="sv-card-foot">
+                  <div className="sv-toggle-row"><span>Enabled</span><div className="sv-switch on"><i /></div></div>
+                </div>
+              </div>
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div><span className="sv-num">02</span><h4>Keyword Triggers &amp; ?exp= TTL</h4></div>
+                  <span className="sv-pill-set">Setting</span>
+                </div>
+                <p>Keywords starting flow (hi, book, appointment) &amp; Booking Link Expiry (hours).</p>
+                <div className="sv-card-foot">
+                  <div className="sv-text-input">hi, book, appointment · ?exp=24h · Reminder: 24,2,0.5</div>
+                </div>
+              </div>
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div><span className="sv-num">03</span><h4>Interactive Chatbot (Phase 2)</h4></div>
+                  <span className="sv-pill-rule">Control Rule</span>
+                </div>
+                <p>Toggle Meta WhatsApp Cloud API webhook parsing + automated reminder lead time (1–24 hrs).</p>
+                <div className="sv-card-foot">
+                  <div className="sv-toggle-row"><span>Phase 2 Webhook Active · Lead: 2h</span><div className="sv-switch on"><i /></div></div>
+                </div>
+              </div>
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div><span className="sv-num">04</span><h4>Welcome &amp; Booking Link Template</h4></div>
+                  <span className="sv-pill-set">Setting</span>
+                </div>
+                <p>Variables: {'{clinic_name}'}, {'{branch_name}'}, {'{booking_link}'}, {'{phone}'}, {'{address}'}.</p>
+                <div className="sv-card-foot">
+                  <div className="sv-text-input">Welcome to {'{clinic_name}'} ({'{branch_name}'})…</div>
+                </div>
+              </div>
+            </div>
+          ) : effectiveTab === 'branches' ? (
+            <div className="sv-grid-2">
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div><span className="sv-num">01</span><h4>Add / Edit Branch &amp; Slug</h4></div>
+                  <span className="sv-pill-set">Admin Only</span>
+                </div>
+                <p>Create branches with unique names, branch codes &amp; slugs ({tierMode === 'basic' ? '1 max' : tierMode === 'advanced' ? '2 max' : 'Unlimited'}).</p>
+                <div className="sv-card-foot">
+                  <div className="sv-text-input">Main Branch (AST-01) · Indiranagar (AST-02)</div>
+                </div>
+              </div>
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div><span className="sv-num">02</span><h4>Branch Code, Address &amp; Quota</h4></div>
+                  <span className="sv-pill-set">Setting</span>
+                </div>
+                <p>Configure branch phone, physical address, logo, and per-branch daily quota inside Add/Edit Branch.</p>
+                <div className="sv-card-foot">
+                  <div className="sv-text-input">AST-02 · Indiranagar, BLR · Quota: 40</div>
+                </div>
+              </div>
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div><span className="sv-num">03</span><h4>Public Booking Link</h4></div>
+                  <span className="sv-pill-rule">Copy URL</span>
+                </div>
+                <p>Per-branch patient online booking URL for clinic websites, QR stands, and WhatsApp.</p>
+                <div className="sv-card-foot">
+                  <div className="sv-upload-row">
+                    <div><b>?clinic=healthsync-clinic</b><small>Copy Booking URL ready</small></div>
+                    <span className="sv-change-pill">Copy URL</span>
+                  </div>
+                </div>
+              </div>
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div><span className="sv-num">04</span><h4>Per-Branch Gateway PINs</h4></div>
+                  <span className="sv-pill-rule">Control Rule</span>
+                </div>
+                <p>Isolate reception and queue records strictly per clinic branch location ID.</p>
+                <div className="sv-card-foot">
+                  <div className="sv-toggle-row"><span>Branch PIN Isolation Active</span><div className="sv-switch on"><i /></div></div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="sv-grid-2">
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div>
+                    <span className="sv-num">01</span>
+                    <h4>
+                      {effectiveTab === 'pharmacy'
+                        ? 'Auto-Deduct Stock on Sign-Off (FEFO)'
+                        : effectiveTab === 'queue'
+                        ? 'Automatic Queue Reordering'
+                        : effectiveTab === 'custom_rx'
+                        ? 'Field Coordinates JSON + Toggles'
+                        : 'Require Doctor PIN & Quota Override'}
+                    </h4>
+                  </div>
+                  <span className="sv-pill-rule">Control Rule</span>
+                </div>
+                <p>
+                  {effectiveTab === 'pharmacy'
+                    ? 'Deducts prescribed quantities in FEFO (First-Expired, First-Out) order + Restrict Out-of-Stock Prescribing.'
+                    : effectiveTab === 'queue'
+                    ? 'process_late_arrivals_and_unattended moves late patients past grace tolerance to next open slot.'
+                    : effectiveTab === 'custom_rx'
+                    ? 'Exact X/Y positioning for name, age, date, vitals, medicines, and signature on A4 pads.'
+                    : 'Allow Emergency Quota Override + force Doctor PIN overlay with auto-lock timeout.'}
+                </p>
+                <div className="sv-card-foot">
+                  <div className="sv-toggle-row">
+                    <span>{toggleOn ? 'Enabled' : 'Disabled'}</span>
+                    <div className={'sv-switch ' + (toggleOn ? 'on' : 'off')}><i /></div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div>
+                    <span className="sv-num">02</span>
+                    <h4>
+                      {effectiveTab === 'pharmacy'
+                        ? 'Low Stock Threshold & Currency (₹ / $)'
+                        : effectiveTab === 'queue'
+                        ? 'Late Arrival Tolerance (mins)'
+                        : 'Default Slot Duration / Daily Quota'}
+                    </h4>
+                  </div>
+                  <span className="sv-pill-set">Setting</span>
+                </div>
+                <p>
+                  {effectiveTab === 'pharmacy'
+                    ? 'Minimum units before Shortbook alert + Display Currency Symbol across fees and Pharmacy.'
+                    : effectiveTab === 'queue'
+                    ? 'Grace period before marking patient Late (+Xm) + Advance Booking Limit (days).'
+                    : 'Branch daily quota & fallback clinic slot duration when doctor has no custom shift.'}
+                </p>
+                <div className="sv-card-foot">
+                  <div className="sv-stepper-wrap">
+                    <div className="sv-stepper">
+                      <span>-</span>
+                      <b>{stepperVal}</b>
+                      <span>+</span>
+                    </div>
+                    <small>{effectiveTab === 'pharmacy' ? 'Threshold · ₹ Symbol' : 'Range: 5 – 60 mins'}</small>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div>
+                    <span className="sv-num">03</span>
+                    <h4>
+                      {effectiveTab === 'custom_rx'
+                        ? 'Letterhead Image URL'
+                        : effectiveTab === 'queue'
+                        ? 'Live Queue Sorting Rule'
+                        : 'Clinic Logo & Branch Logo URL'}
+                    </h4>
+                  </div>
+                  <span className="sv-pill-rule">Control Rule</span>
+                </div>
+                <p>
+                  {effectiveTab === 'custom_rx'
+                    ? 'Background letterhead asset for digital/printed Rx previews + transparent print toggle.'
+                    : effectiveTab === 'queue'
+                    ? 'Sort waiting queue by scheduled_time, arrival_order, or vip_first.'
+                    : 'Top-level brand logo & per-branch logo across Gateway, WhatsApp, and Rx headers.'}
+                </p>
+                <div className="sv-card-foot">
+                  {effectiveTab === 'custom_rx' || effectiveTab === 'identity' ? (
+                    <div className="sv-upload-row">
+                      <div className="sv-logo-thumb">{effectiveTab === 'custom_rx' ? 'Rx' : 'HS'}</div>
+                      <div>
+                        <b>{effectiveTab === 'custom_rx' ? 'Letterhead Pad Uploaded' : 'HealthSync Master & Branch Logos'}</b>
+                        <small>{effectiveTab === 'custom_rx' ? 'X/Y JSON Coordinates Active' : 'Used in Sidebar, Gateway & Rx'}</small>
+                      </div>
+                      <span className="sv-change-pill">Change</span>
+                    </div>
+                  ) : (
+                    <div className="sv-select-box">
+                      <span>scheduled_time · arrival_order · vip_first</span>
+                      <b>⌄</b>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="sv-card">
+                <div className="sv-card-top">
+                  <div>
+                    <span className="sv-num">04</span>
+                    <h4>
+                      {roleMode === 'doctor'
+                        ? 'Doctor Identity · Reg No · Availability'
+                        : effectiveTab === 'pharmacy'
+                        ? 'Restrict Out-of-Stock Prescribing'
+                        : 'Address, Landmark & Rx Footer Notice'}
+                    </h4>
+                  </div>
+                  <span className="sv-pill-set">Setting</span>
+                </div>
+                <p>
+                  {roleMode === 'doctor'
+                    ? 'Name, Specialization, Council Reg No, Contact Phone/Email, Daily Quota & active availability.'
+                    : effectiveTab === 'pharmacy'
+                    ? 'Blocks doctors from prescribing medicines that have 0 available branch stock.'
+                    : 'Branch address, landmark directions & emergency footer disclaimer printed on prescriptions.'}
+                </p>
+                <div className="sv-card-foot">
+                  <div className="sv-text-input">
+                    {roleMode === 'doctor'
+                      ? 'Dr. Harish Kumar · MD · Reg #KMC-44219 · Active'
+                      : effectiveTab === 'pharmacy'
+                      ? 'Strict FEFO & 0-Stock Block Enabled (Currency: ₹)'
+                      : 'MG Road, Kochi · Near Pillar 612 · Emergency: 9400033158'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showUnsaved && (
+            <div className="sv-sticky-save">
+              <span>1 unsaved change</span>
+              <div>
+                <span className="sv-discard">Discard</span>
+                <span className="sv-save-cta" style={{ transform: `scale(${pressSave ? 0.94 : 1})` }}>
+                  Save Changes (1)
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {showUpgradeModal && (
+        <div className="sv-modal-backdrop">
+          <div className="sv-upgrade-modal">
+            <div className="sv-um-head">
+              <div className="sv-um-lock">🔒</div>
+              <div>
+                <span className="sv-um-badge">CURRENT PLAN: {tierMode.toUpperCase()}</span>
+                <h4>Upgrade to {tierMode === 'basic' ? 'Advanced / Pro' : 'Pro'}</h4>
+              </div>
+            </div>
+            <div className="sv-um-list">
+              <div>✓ Auto-Deduct Stock (FEFO) &amp; Out-of-Stock Block</div>
+              <div>✓ Multi-Branch Booking URLs &amp; Map Directions</div>
+              <div>✓ Custom Rx Letterhead JSON &amp; WhatsApp Cloud IDs</div>
+            </div>
+            <div className="sv-um-foot">
+              <span className="sv-um-close">Close</span>
+              <span className="sv-um-cta">Upgrade: Call 9400033158</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -102,7 +553,11 @@ function Invoice({ sent = false, press = false, blur = 0 }) {
 function Presenter({ style }) {
   return (
     <div className="presenter" style={style}>
-      <img src="/images/doctor-presenter.jpg" alt="Doctor presenter" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 25%' }} />
+      <img
+        src="/images/doctor-presenter.jpg"
+        alt="HealthSync medical presenter"
+        style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 25%' }}
+      />
     </div>
   );
 }
@@ -110,7 +565,7 @@ function Presenter({ style }) {
 function Pointer({ x, y, size = 24, opacity = 1 }) {
   return (
     <svg className="fake-pointer" viewBox="0 0 24 24" style={{ left: x - size / 6, top: y - size * 0.1375, width: size, height: size, opacity }}>
-      <path d="m4 3 1 17 4-5 4 7 3-1.5-4-7 7-1Z" fill="#111" stroke="white" strokeWidth="1.4" />
+      <path d="m4 3 1 17 4-5 4 7 3-1.5-4-7 7-1Z" fill="#0F172A" stroke="white" strokeWidth="1.4" />
     </svg>
   );
 }
@@ -133,7 +588,13 @@ function springTrack(target, duration, params) {
 }
 
 const cursorPath = (t) => {
-  let stops = [[0, 318, 214, 250], [1150, 596, 379, 900], [2900, 606, 292, 1700], [5700, 318, 214, 0]];
+  let stops = [
+    [0, 140, 58, 250],
+    [1350, 520, 58, 900],
+    [3100, 290, 198, 1300],
+    [5200, 412, 396, 1500],
+    [7100, 140, 58, 0],
+  ];
   let prev = stops[0];
   for (let n of stops.slice(1)) {
     if (t < n[0]) {
@@ -145,15 +606,15 @@ const cursorPath = (t) => {
   return prev.slice(1, 3);
 };
 
-const cursorAt = springTrack(cursorPath, 6800, [470, 3, 70]);
+const cursorAt = springTrack(cursorPath, 8400, [470, 3, 70]);
 let lastFocus = [0.5, 0.5];
 const zoomAt = springTrack((t) => {
-  if (t >= 1050 && t <= 3850) {
-    lastFocus = cursorAt(t).map((v, i) => clamp((v / [680, 425][i] - 0.25) / 0.5001));
-    return [1.5, ...lastFocus];
+  if (t >= 1150 && t <= 5900) {
+    lastFocus = cursorAt(t).map((v, i) => clamp((v / [680, 425][i] - 0.22) / 0.55));
+    return [1.4, ...lastFocus];
   }
   return [1, ...lastFocus];
-}, 6800, [200, 2.25, 40]);
+}, 8400, [200, 2.25, 40]);
 
 const rectStyle = ([left, top, width, height, borderRadius]) => ({ left, top, width, height, borderRadius });
 function fit(pad) {
@@ -161,38 +622,57 @@ function fit(pad) {
   return { left: (744 - 680 * scale) / 2, top: (465 - 425 * scale) / 2, width: 680 * scale, height: 425 * scale, scale };
 }
 
-function Screen({ frame, scale, children, sent, press, blur, animated = false }) {
+function Screen({ frame, scale, children, animated = false, ...mockProps }) {
   const { scale: unused, ...frameStyle } = frame;
   return (
     <div className={'screen ' + (animated ? 'layout-transition' : '')} style={frameStyle}>
-      <div style={{ width: 680, height: 425, transform: `scale(${scale})`, transformOrigin: 'top left', transition: animated ? 'transform 650ms cubic-bezier(.65,0,.35,1)' : undefined }}>
-        <Invoice sent={sent} press={press} blur={blur} />
+      <div
+        style={{
+          width: 680,
+          height: 425,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+          transition: animated ? 'transform 650ms cubic-bezier(.65,0,.35,1)' : undefined,
+        }}
+      >
+        <SettingsViewReplica {...mockProps} />
       </div>
       {children}
     </div>
   );
 }
 
-const captionLines = ['Checking Token #P014.', 'Vitals normal, prescribing Dolo 650', 'and Amoxicillin 500mg.', 'Completing & printing Rx.'];
-let captionClock = 400;
+const captionLines = [
+  'Assistant 1004: Settings hidden.',
+  'Doctor 1401: Profile, Quotas, Shifts & Custom Rx.',
+  'Admin 1000: Full Settings by plan tier.',
+];
+let captionClock = 350;
 const words = captionLines.map((line) => {
   let w = line.split(' ').map((word) => {
     let start = captionClock;
-    captionClock += 300;
+    captionClock += 320;
     return { word, start };
   });
-  captionClock += 350;
+  captionClock += 450;
   return w;
 });
-sceneData[2][1] = words.at(-1).at(-1).start + 1600;
+sceneData[2][1] = Math.max(8800, words.at(-1).at(-1).start + 1700);
 
 function Scene({ scene, t, pick }) {
-  let pad = 44, zoom = 1, frame, scale, layout = 0, background = 0, blurMode = 0;
+  let pad = 42, zoom = 1, frame, scale, layout = 0, gateMode = 0;
+
   if (scene === 0) {
-    let f = fit(44), [z, x, y] = zoomAt(t);
+    let f = fit(42), [z, x, y] = zoomAt(t);
     zoom = Math.max(1, z);
     scale = f.scale * zoom;
-    frame = { left: f.left + x * (1 - zoom) * f.width, top: f.top + y * (1 - zoom) * f.height, width: f.width * zoom, height: f.height * zoom, borderRadius: 10 };
+    frame = {
+      left: f.left + x * (1 - zoom) * f.width,
+      top: f.top + y * (1 - zoom) * f.height,
+      width: f.width * zoom,
+      height: f.height * zoom,
+      borderRadius: 12,
+    };
   }
   if (scene === 1) {
     layout = pick ?? Math.min(3, Math.floor(t / 2300));
@@ -200,58 +680,185 @@ function Scene({ scene, t, pick }) {
     scale = layouts[layout][0][2] / 680;
   }
   if (scene === 2 || scene === 3) {
-    pad = scene === 2 ? 40 : 28;
+    pad = scene === 2 ? 38 : 28;
     let f = fit(pad);
     scale = f.scale;
-    frame = { ...f, borderRadius: 10 };
-    blurMode = t < 3200 ? 0 : t < 5200 ? 1 : 2;
+    frame = { ...f, borderRadius: 12 };
+    gateMode = t < 2900 ? 0 : t < 5600 ? 1 : 2;
   }
   if (scene === 4) {
-    let k = pick === null ? ease(t, 600, 1700) : 1;
-    pad = 48 * k;
-    background = pick ?? (t < 1900 ? 0 : Math.min(4, Math.floor((t - 1900) / 1300) + 1));
-    let f = fit(pad);
+    let f = fit(36);
     scale = f.scale;
-    frame = { ...f, borderRadius: 12 * k, boxShadow: `0 ${18 * k}px ${44 * k}px -16px rgba(0,0,0,${0.45 * k})` };
+    frame = { ...f, borderRadius: 12 };
   }
-  let wallpaper = '/images/clinic-desktop-bg.jpg';
-  let f = fit(28), area = { left: f.left + 320 * f.scale, top: f.top + 134 * f.scale, width: 172 * f.scale, height: 32 * f.scale };
-  let line = words[Math.max(0, words.findLastIndex((line) => line[0].start <= t))];
+
+  let f = fit(28);
+  let area = { left: f.left + 12 * f.scale, top: f.top + 38 * f.scale, width: 656 * f.scale, height: 38 * f.scale };
+  let line = words[Math.max(0, words.findLastIndex((ln) => ln[0].start <= t))];
+
+  const s0Tab = t < 1350 ? 'identity' : 'pharmacy';
+  const s1Tab = 'custom_rx';
+  const roleForS2 = gateMode === 0 ? 'assistant' : gateMode === 1 ? 'doctor' : 'admin';
+  const tierForS3 = gateMode === 0 ? 'basic' : gateMode === 1 ? 'advanced' : 'pro';
+
+  const resolvedTab =
+    scene === 0
+      ? s0Tab
+      : scene === 1
+      ? s1Tab
+      : scene === 2
+      ? roleForS2 === 'doctor'
+        ? 'doctor_profile'
+        : 'identity'
+      : scene === 3
+      ? 'pharmacy'
+      : 'security';
+
+  const resolvedRole = scene === 2 ? roleForS2 : 'admin';
+  const resolvedTier = scene === 3 ? tierForS3 : 'pro';
 
   return (
     <div className="recording" key={scene}>
-      {scene === 4 ? backgrounds.map((bg, i) => <div key={i} className="wallpaper bg-transition" style={{ ...bg, opacity: background === i ? 1 : 0 }} />) : <img className="wallpaper" src={wallpaper} alt="" />}
-      <Screen frame={frame} scale={scale} sent={scene === 0 && t > 1480} press={scene === 0 && t > 1350 && t < 1480} blur={scene === 3 && blurMode === 0 ? 7 * ease(t, 1400, 1900) : 0} animated={scene === 1} />
-      {scene === 0 && <><Pointer x={frame.left + cursorAt(t)[0] * scale} y={frame.top + cursorAt(t)[1] * scale} size={22 * zoom} /><div className="scene-label" style={{ opacity: zoom > 1.03 ? 1 : 0 }}>Auto focus {zoom.toFixed(1)}x</div></>}
-      {scene === 1 && <><Presenter style={{ ...rectStyle(layouts[layout][1]), opacity: layout === 3 ? 0 : 1 }} /><div className="scene-label" key={layout}>{layoutNames[layout]}</div></>}
-      {scene === 2 && <><Presenter style={{ right: 56, top: 56, width: 112, height: 112, borderRadius: 56 }} /><div className="captions"><div key={line[0].start}>{line.filter((w) => t >= w.start).map((w) => <span key={w.start} style={{ opacity: clamp((t - w.start) / 250), transform: `translateY(${(1 - clamp((t - w.start) / 250)) * 4}px) scale(${1 + 0.12 * Math.sin(clamp((t - w.start) / 250) * Math.PI)})` }}>{w.word}</span>)}</div></div></>}
-      {scene === 3 && <>{blurMode === 1 && <div className="pixelate" style={area}>{Array.from({ length: 150 }, (_, i) => <i key={i} style={{ background: ['#C9CDD4', '#E3E6EA', '#AEB3BC', '#D6D9DE', '#9CA2AC'][(Math.imul(2654435761, i) >>> 0) % 97 % 5] }} />)}</div>}{blurMode === 2 && <div className="highlight" style={area} />}<div className="privacy-box" style={{ ...area, width: area.width * ease(t, 500, 1400) }} /><div className="privacy-toolbar" style={{ left: area.left + area.width / 2, top: area.top + area.height + 12, opacity: t >= 1400 ? 1 : 0 }}>{['PIN Mask', 'Redact', 'Highlight'].map((name, i) => <span className={blurMode === i ? 'on' : ''} key={name}>{name}</span>)}</div><Pointer x={mix(mix(area.left, area.left + area.width, ease(t, 400, 1400)), area.left + area.width + 60, ease(t, 1600, 2400))} y={mix(mix(area.top, area.top + area.height, ease(t, 400, 1400)), area.top + area.height + 90, ease(t, 1600, 2400))} opacity={1 - ease(t, 1600, 2400)} /></>}
+      {/* Single steady clinic background across every scene — zero color flashing */}
+      <div className="wallpaper clms-backdrop" />
+
+      <Screen
+        frame={frame}
+        scale={scale}
+        animated={scene === 1}
+        activeTabId={resolvedTab}
+        roleMode={resolvedRole}
+        tierMode={resolvedTier}
+        toggleOn={scene === 0 ? t > 3150 : true}
+        stepperVal={scene === 0 && t > 3400 ? 20 : 15}
+        showUnsaved={scene === 0 && t > 3150 && t < 5600}
+        pressSave={scene === 0 ? t > 5150 && t < 5400 : scene === 4 && t > 2500 && t < 2750}
+        showUpgradeModal={scene === 3 && resolvedTier === 'basic' && t > 1100}
+        deviceRevoked={scene === 4 && t > 2750}
+      />
+
+      {scene === 0 && (
+        <>
+          <Pointer x={frame.left + cursorAt(t)[0] * scale} y={frame.top + cursorAt(t)[1] * scale} size={22 * zoom} />
+          <div className="scene-label" style={{ opacity: zoom > 1.03 ? 1 : 0 }}>Auto focus {zoom.toFixed(1)}x</div>
+        </>
+      )}
+
+      {scene === 1 && (
+        <>
+          <Presenter style={{ ...rectStyle(layouts[layout][1]), opacity: layout === 3 ? 0 : 1 }} />
+          <div className="scene-label" key={layout}>{layoutNames[layout]}</div>
+        </>
+      )}
+
+      {scene === 2 && (
+        <>
+          <Presenter style={{ right: 56, top: 56, width: 112, height: 112, borderRadius: 56 }} />
+          <div className="captions">
+            <div key={line[0].start}>
+              {line.filter((w) => t >= w.start).map((w) => (
+                <span
+                  key={w.start}
+                  style={{
+                    opacity: clamp((t - w.start) / 250),
+                    transform: `translateY(${(1 - clamp((t - w.start) / 250)) * 4}px) scale(${1 + 0.1 * Math.sin(clamp((t - w.start) / 250) * Math.PI)})`,
+                  }}
+                >
+                  {w.word}
+                </span>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {scene === 3 && (
+        <>
+          {resolvedTier === 'pro' && <div className="highlight" style={area} />}
+          <div className="privacy-box" style={{ ...area, width: area.width * ease(t, 400, 1100) }} />
+          <div className="privacy-toolbar" style={{ left: area.left + area.width / 2, top: area.top + area.height + 12, opacity: t >= 1000 ? 1 : 0 }}>
+            {['Basic · 2 Docs', 'Advanced · Pharmacy', 'Pro · All 9 Tabs'].map((name, i) => (
+              <span className={['basic', 'advanced', 'pro'].indexOf(resolvedTier) === i ? 'on' : ''} key={name}>{name}</span>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-const features = [
-  ['text', 'Vitals & Chief Complaints.', 'Log temperature, BP, diagnosis notes, and follow-up dates directly inside the consultation chart.'],
-  ['cursor', 'Instant Doctor Filters.', 'Filter the live queue by individual doctor, waiting status, or WhatsApp vs. walk-in source.'],
-  ['rotate', 'Smart Reschedule Modal.', 'Shift delayed appointments (+15m to +60m), reassign doctors, or promote waiting patients in seconds.'],
-  ['palette', 'Multi-Branch Branding.', 'Switch branches across Aster Prime Clinic with branch-specific headers, addresses, and doctor rosters.'],
-  ['scissors', 'Silent Rx & Token Print.', 'Print calibrated A4 prescriptions and thermal queue tokens from Windows Desktop with zero pop-ups.'],
-  ['download', 'Auto Rx PDF Archival.', 'Every signed consultation generates and uploads a custom Rx PDF straight to the patient visit log.'],
-  ['user', '4-Digit Doctor PIN Lock.', 'Verify doctor identity before unlocking clinical medical charts, with configurable auto-lock timers.'],
-  ['layers', 'Atomic FEFO Stock Deduct.', 'Earliest-expiring pharmacy batches are deducted atomically as each prescription is signed off.'],
-  ['crop', 'Role-Based CLMS Access.', 'Dedicated interfaces for Admin, Assistant Desk, and Doctor workspaces across desktop and web.'],
-];
-
 function Demo() {
-  let [scene, setScene] = useState(0), [t, setT] = useState(0), [pick, setPick] = useState(null), [scale, setScale] = useState(1), [visible, setVisible] = useState(true);
-  const ref = useRef(), elapsed = useRef(0), manual = useRef(null), tabs = useRef([]), [indicator, setIndicator] = useState({ left: 6, width: 88 });
+  let [scene, setScene] = useState(0);
+  let [t, setT] = useState(0);
+  let [pick, setPick] = useState(null);
+  let [scale, setScale] = useState(1);
+  let [visible, setVisible] = useState(false);
+  let [voiceOn, setVoiceOn] = useState(false);
+  let [userMutedVoice, setUserMutedVoice] = useState(false);
+
+  const ref = useRef(null);
+  const elapsed = useRef(0);
+  const manual = useRef(null);
+  const tabs = useRef([]);
+  const [indicator, setIndicator] = useState({ left: 6, width: 108 });
 
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => setScale(e.contentRect.width / 1040));
     ro.observe(ref.current);
     const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { rootMargin: '-15% 0px -15% 0px' });
     io.observe(ref.current);
-    return () => { ro.disconnect(); io.disconnect(); };
+    return () => {
+      ro.disconnect();
+      io.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!visible) {
+      setVoiceOn(false);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } else if (!userMutedVoice) {
+      setVoiceOn(true);
+    }
+  }, [visible, userMutedVoice]);
+
+  const spokenText = sceneData[scene][4];
+
+  useEffect(() => {
+    if (!visible || !voiceOn || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const speakCurrent = () => {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(spokenText);
+      utter.rate = 1.02;
+      utter.pitch = 1.0;
+      utter.onend = () => {
+        if (manual.current !== null) return;
+        elapsed.current = 0;
+        setT(0);
+        setPick(null);
+        setScene((s) => (s + 1) % 5);
+      };
+      window.speechSynthesis.speak(utter);
+    };
+    speakCurrent();
+    const unlock = () => {
+      if (!window.speechSynthesis.speaking) speakCurrent();
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.speechSynthesis.cancel();
+    };
+  }, [visible, voiceOn, scene, spokenText]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -267,49 +874,92 @@ function Demo() {
           }
         } else {
           elapsed.current += dt;
-          if (elapsed.current >= sceneData[scene][1]) {
+          if (!voiceOn && elapsed.current >= sceneData[scene][1]) {
             elapsed.current = 0;
             setScene((scene + 1) % 5);
             setPick(null);
           }
-          setT(elapsed.current);
+          setT(Math.min(elapsed.current, sceneData[scene][1]));
         }
       }
       id = requestAnimationFrame(tick);
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
-  }, [scene, visible]);
+  }, [scene, visible, voiceOn]);
 
   useEffect(() => {
     const e = tabs.current[scene];
     if (e) setIndicator({ left: e.offsetLeft, width: e.offsetWidth });
   }, [scene, scale]);
 
-  const select = (s) => { elapsed.current = 0; setT(0); manual.current = null; setPick(null); setScene(s); };
-  const choose = (i) => { setPick(i); manual.current = performance.now(); };
-  let active = pick ?? (scene === 1 ? Math.min(3, Math.floor(t / 2300)) : t < 1900 ? 0 : Math.min(4, Math.floor((t - 1900) / 1300) + 1));
+  const select = (s) => {
+    elapsed.current = 0;
+    setT(0);
+    manual.current = null;
+    setPick(null);
+    setScene(s);
+  };
+  const choose = (i) => {
+    setPick(i);
+    manual.current = performance.now();
+  };
+  const toggleVoice = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window && voiceOn) {
+      window.speechSynthesis.cancel();
+    }
+    const next = !voiceOn;
+    setUserMutedVoice(!next);
+    setVoiceOn(next);
+  };
+
+  let active = pick ?? Math.min(3, Math.floor(t / 2300));
 
   return (
     <div className="demo" ref={ref}>
       <div className="stage">
+        <button
+          type="button"
+          className={'stage-voice-toggle ' + (voiceOn ? 'active' : '')}
+          onClick={toggleVoice}
+          aria-pressed={voiceOn}
+          title={voiceOn ? 'Mute voice explanation' : 'Play voice explanation'}
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            {voiceOn ? (
+              <>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </>
+            ) : (
+              <line x1="23" y1="9" x2="17" y2="15" />
+            )}
+          </svg>
+          <span>{voiceOn ? 'Voice On' : 'Play Voice'}</span>
+        </button>
+
         <div className="canvas">
           <div className="design" style={{ transform: `scale(${scale})` }}>
             <Scene scene={scene} t={t} pick={pick} />
           </div>
         </div>
-        {(scene === 1 || scene === 4) && (
-          <div className={'picker ' + (scene === 4 ? 'swatches' : '')} key={scene}>
-            {(scene === 1 ? layoutNames : ['Main Branch', 'Indiranagar', 'Koramangala', 'Dark Slate', 'HSR Clinic']).map((name, i) => (
+
+        {scene === 1 && (
+          <div className="picker" key={scene}>
+            {layoutNames.map((name, i) => (
               <button key={name} aria-label={name} title={name} aria-pressed={active === i} onClick={() => choose(i)}>
-                {scene === 1 ? <LayoutIcon i={i} /> : <span className="swatch" style={backgrounds[i]} />}
+                <LayoutIcon i={i} />
                 <span className="tooltip">{name}</span>
               </button>
             ))}
           </div>
         )}
+
         <div className="tabs">
-          <span className="indicator" style={indicator}><span style={{ width: `${(t / sceneData[scene][1]) * 100}%` }} /></span>
+          <span className="indicator" style={indicator}>
+            <span style={{ width: `${Math.min(100, (t / sceneData[scene][1]) * 100)}%` }} />
+          </span>
           {sceneData.map((s, i) => (
             <button key={s[0]} ref={(el) => (tabs.current[i] = el)} onClick={() => select(i)} aria-pressed={i === scene}>
               <Icon name={s[0]} />
@@ -318,6 +968,7 @@ function Demo() {
           ))}
         </div>
       </div>
+
       <p className="description" key={scene}>
         <strong>{sceneData[scene][2]}</strong> {sceneData[scene][3]}
       </p>
@@ -330,21 +981,13 @@ export default function App() {
     <section id="studio">
       <div className="content">
         <header>
-          <div className="badge"><span><Icon name="clap" /></span>Doctor Cabin &amp; Rx</div>
-          <h1>Consult, prescribe, and deduct stock in one flow</h1>
+          <div className="badge"><span><Icon name="clap" /></span>Clinic Command Settings</div>
+          <h1>Every clinic rule, tailored to each role</h1>
           <p>
-            <em>Aster Prime Cabin Mode</em> puts queue filters, 4-digit Doctor PIN locks, structured Rx writing, and <em>atomic FEFO pharmacy sync</em> in a single distraction-free view.
+            Manage branding, custom Rx pads, doctor shifts, queue sorting, WhatsApp rules, pharmacy safeguards, and <em>active PIN sessions</em> — scoped cleanly by role and plan.
           </p>
         </header>
         <Demo />
-        <ul className="features">
-          {features.map(([icon, title, body]) => (
-            <li key={title}>
-              <div className="feature-icon"><Icon name={icon} /></div>
-              <h2>{title}</h2> {body}
-            </li>
-          ))}
-        </ul>
       </div>
     </section>
   );

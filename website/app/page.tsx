@@ -17,7 +17,6 @@ import "../src/sections/customer-testimonials/style.css";
 import "../src/sections/pricing/style.css";
 import "../src/sections/pricing/styles.css";
 import "../src/sections/frequently-asked-questions/style.css";
-import "../src/sections/loom-library-migration/style.css";
 import "../src/sections/final-upgrade-call-to-action/style.css";
 import "../src/sections/footer/style.css";
 
@@ -33,7 +32,6 @@ const CapForAgents = dynamic(() => import("../src/sections/cap-for-agents/App.js
 const CustomerTestimonials = dynamic(() => import("../src/sections/customer-testimonials/App.jsx"), { ssr: false });
 const Pricing = dynamic(() => import("../src/sections/pricing/App.jsx"), { ssr: false });
 const FrequentlyAskedQuestions = dynamic(() => import("../src/sections/frequently-asked-questions/App.jsx"), { ssr: false });
-const LoomLibraryMigration = dynamic(() => import("../src/sections/loom-library-migration/App.jsx"), { ssr: false });
 const FinalUpgradeCallToAction = dynamic(() => import("../src/sections/final-upgrade-call-to-action/App.jsx"), { ssr: false });
 const Footer = dynamic(() => import("../src/sections/footer/App.jsx"), { ssr: false });
 
@@ -73,7 +71,6 @@ export default function CapWebsitePage() {
       <div className="customer-testimonials-root"><CustomerTestimonials /></div>
       <div className="pricing-root"><Pricing /></div>
       <div className="frequently-asked-questions-root"><FrequentlyAskedQuestions /></div>
-      <div className="loom-library-migration-root"><LoomLibraryMigration /></div>
       <div className="final-upgrade-call-to-action-root"><FinalUpgradeCallToAction /></div>
       <div className="footer-root"><Footer /></div>
       <LegalModal
