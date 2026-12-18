@@ -6,7 +6,7 @@ import { Lock, LogOut, ShieldCheck, CheckCircle2, LucideIcon } from 'lucide-reac
 import { NavSection } from '@/types';
 import { navItemVariants } from '@/lib/constants';
 import { useClinic } from '@/context/ClinicContext';
-import { canAccessNavSection, getRequiredTierForSection } from '@/lib/planFeatures';
+import { PLAN_CONFIG, canAccessNavSection, getRequiredTierForSection } from '@/lib/planFeatures';
 
 export interface NavItemConfig {
   id: NavSection;
@@ -112,6 +112,16 @@ export function SideMenu({
                     <span className="text-[10px] font-bold tracking-wider text-[#8A909D] uppercase leading-tight line-clamp-2 break-words">
                       {displayBranchName}
                     </span>
+                    <div className="mt-1">
+                      <span
+                        className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-[0.16em] uppercase text-white shadow-xs border border-blue-400/30"
+                        style={{
+                          background: 'linear-gradient(135deg, #0B1437 0%, #1D3B8B 50%, #2563EB 100%)',
+                        }}
+                      >
+                        {PLAN_CONFIG[planTier].label}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </motion.div>

@@ -3,12 +3,16 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useClinic } from '@/context/ClinicContext';
+import { PLAN_CONFIG } from '@/lib/planFeatures';
 
 export default function EcgLoadingScreen() {
-  const { isLoading, dismissLoading } = useClinic();
+  const { isLoading, dismissLoading, planTier } = useClinic();
+  const planInfo = PLAN_CONFIG[planTier];
   const [dots, setDots] = useState(1);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     const dotInterval = setInterval(() => {
       setDots(prev => (prev % 3) + 1);
     }, 450);
@@ -69,8 +73,20 @@ export default function EcgLoadingScreen() {
 
             <div className="mb-3">
               <h1 className="text-4xl font-display font-extrabold tracking-tight flex items-center justify-center" style={{ color: '#2563EB' }}>
+                <img
+                  src="/images/healthsync-logo.png"
+                  alt="HealthSync Logo"
+                  className="w-10 h-10 object-contain rounded-xl mr-2.5 flex-shrink-0"
+                />
                 Health<span className="font-display font-extrabold ml-0.5" style={{ color: '#93b4f5' }}>Sync</span>
               </h1>
+              {mounted && (
+                <div className="mt-2.5 flex justify-center">
+                  <span className="inline-flex items-center px-3 py-0.5 rounded-full text-[10px] font-bold tracking-[0.18em] uppercase bg-blue-50 text-[#2563EB] border border-blue-200/80">
+                    {planInfo.label}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="w-full flex items-center justify-center gap-3 mb-10 opacity-90">
