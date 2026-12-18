@@ -434,9 +434,9 @@ export async function fetchMedicinesMaster(
         }
 
         const rawBatches: any[] = m.batches || [];
-        // Strict branch isolation: only count batches physically located at this branch
+        // Allow batches for this branch OR legacy/unassigned batches (location_id is null), matching get_branch_pharmacy_stocks RPC
         const branchBatches = effectiveLocationId
-          ? rawBatches.filter((b: any) => b.location_id === effectiveLocationId)
+          ? rawBatches.filter((b: any) => !b.location_id || b.location_id === effectiveLocationId)
           : rawBatches;
 
         // If a medicine has batches in the DB but none at this branch, don't show it at this branch
