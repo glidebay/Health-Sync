@@ -7,7 +7,7 @@ function FooterGroup({ title, links, index }) {
   return <section className={'link-group' + (open ? ' is-open' : '')}>
     <button className="group-toggle" aria-expanded={open} aria-controls={`links-${index}`} onClick={() => setOpen(!open)}>{title}<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg></button>
     {title === 'Tools' ? <a className="group-heading" href="#platforms">Tools</a> : <h3 className="group-heading">{title}</h3>}
-    <div className="collapse" id={`links-${index}`}><div className="collapse-inner"><ul>{links.map(([text, href, target]) => <li key={text}><a href={href} target={target || undefined} rel={target ? 'noopener noreferrer' : undefined}>{text}</a></li>)}</ul></div></div>
+    <div className="links-collapse" id={`links-${index}`}><div className="collapse-inner"><ul>{links.map(([text, href, target]) => <li key={text}><a href={href} target={target || undefined} rel={target ? 'noopener noreferrer' : undefined}>{text}</a></li>)}</ul></div></div>
   </section>;
 }
 function Badge({ label }) {

@@ -21,8 +21,8 @@ a{color:inherit;text-decoration:none}
 .intro{max-width:760px;margin:auto;display:flex;flex-direction:column;align-items:center;text-align:center}
 h2{font-size:clamp(38px,5vw,56px);font-weight:400;line-height:1;letter-spacing:-.03em;text-wrap:balance}
 .intro p{font-family:'Source Serif 4',Georgia,serif;font-weight:300;letter-spacing:-.01em;margin-top:24px;max-width:440px;font-size:17.5px;line-height:1.5;text-wrap:balance;color:rgba(17,17,17,.78)}
-.testimonials-grid{margin-top:36px;columns:3;column-gap:16px}
-.testimonial{display:block;break-inside:avoid;margin-bottom:16px;border-radius:14px;padding:24px;background:white;box-shadow:0 0 0 1px rgba(17,17,17,.05);transition:box-shadow .2s cubic-bezier(.4,0,.2,1)}
+.testimonials-grid{margin-top:36px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.testimonial{display:flex;flex-direction:column;justify-content:space-between;height:100%;border-radius:14px;padding:24px;background:white;box-shadow:0 0 0 1px rgba(17,17,17,.05);transition:box-shadow .2s cubic-bezier(.4,0,.2,1)}
 .testimonial:hover{box-shadow:0 0 0 1px rgba(17,17,17,.12),0 14px 30px -18px rgba(17,17,17,.35)}
 .testimonial:focus-visible{outline:2px solid #111;outline-offset:0}
 .quote{font-family:'Source Serif 4',Georgia,serif;font-weight:300;letter-spacing:-.01em;white-space:pre-line;font-size:15.5px;line-height:1.55;color:rgba(17,17,17,.82)}
@@ -39,11 +39,11 @@ h2{font-size:clamp(38px,5vw,56px);font-weight:400;line-height:1;letter-spacing:-
 @media(max-width:1023px){
 .page-frame{margin:0 20px}
 #testimonials{padding:40px 20px}
-.testimonials-grid{columns:2}
+.testimonials-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:639px){
 .page-frame{margin:0 10px}
-.testimonials-grid{columns:auto}
+.testimonials-grid{grid-template-columns:1fr}
 .intro p{font-size:16.5px}
 }
 }

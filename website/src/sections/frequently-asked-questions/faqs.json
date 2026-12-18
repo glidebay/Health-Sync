@@ -1,34 +1,38 @@
 [
   [
-    "What is included in the HealthSync Turnkey Clinic Bundle?",
-    "We deliver a ready-to-use setup: a pre-configured Windows laptop with the HealthSync Desktop App installed, a calibrated thermal or A4 prescription printer, pre-loaded doctor schedules and medicine master data, and WhatsApp booking setup."
+    "How do the Basic, Advanced, and Pro plans differ?",
+    "Basic (1 Branch, 2 Doctors, 1 Device/PIN) covers Consultation, Default Rx Print, Walk-in & WhatsApp Booking + Alerts, and 30-day retention. Advanced (2 Branches, 5 Doctors, 3 Devices/PIN) adds Multi-Branch Locations, Full Pharmacy ERP (FEFO Batches, PO/GRN & Returns), Auto-Deduct Stock on Consultation, and 1-year retention. Pro unlocks Unlimited Branches/Doctors/Devices, Full 4-Tab Analytics & CSV Exports (Patient Visits, Case Mix & Pharmacy, Queue & Bookings, Doctors), Custom Rx Calibrator & Letterhead Print, and the Active Devices Session Manager."
   ],
   [
-    "Does HealthSync work on both Windows Desktop and Web Browser?",
-    "Yes. Every clinic gets both the hardened Windows Desktop Application (.exe) with direct silent printing and the cloud Web Portal, synchronized in real time over Supabase."
+    "Can a clinic upgrade plans without reinstalling or migrating data?",
+    "Yes. All three tiers run on one multi-tenant codebase controlled by clinics.plan_tier ('basic' | 'advanced' | 'pro') and lib/planFeatures.ts. Upgrading requires no app reinstall or data migration."
   ],
   [
-    "How does Silent Rx & Token Printing work?",
-    "When running the HealthSync Windows Desktop App, prescriptions (calibrated to your clinic's pre-printed letterhead) and thermal queue tokens print directly to your configured printer with one click — no browser print popup."
+    "How does Single-Device vs. Multi-Device PIN security work?",
+    "Active logins are tracked server-side via create_pin_session and 60-second heartbeat_pin_session checks rather than browser storage alone. Basic enforces 1 device per PIN, Advanced supports up to 3 devices, and Pro allows unlimited simultaneous terminals with a live Active Devices panel in Settings to force-logout any device."
   ],
   [
-    "How does WhatsApp Self-Booking work for patients?",
-    "Patients simply send Hi to your clinic's WhatsApp number to choose a doctor, date, and available time slot. They receive an instant digital appointment pass, turn-proximity alerts, and follow-up reminders."
+    "How does WhatsApp booking and alert automation work across tiers?",
+    "WhatsApp Webhook v15 (Stages 0–7 self-booking, digital /ticket passes, Next-Turn alerts, Reschedule & Delay broadcasts, and scheduled appointment/follow-up reminders) is available across Basic, Advanced, and Pro."
   ],
   [
-    "Is each clinic's data kept private and isolated?",
-    "Yes. Your clinic's Windows app is pre-locked to your clinic ID (no other clinics are listed), doctor queues are gated by Doctor PINs with auto-lock timers, and all database tables enforce strict clinic and branch isolation."
+    "Can I run HealthSync right now in Chrome or Edge without installing anything?",
+    "Yes. Open the live Cloud Web Portal directly in Chrome, Edge, or Safari with real-time Supabase synchronization, branch PIN isolation, and strict multi-tenant security."
+  ],
+  [
+    "How is each clinic and branch's data kept isolated?",
+    "Every clinic resolves via ?clinic=<slug> and enforces clinic_id and location_id isolation across patient queues, Doctor PIN-locked charts, pharmacy batches, and branch-scoped analytics."
   ],
   [
     "How does Pharmacy Stock, Purchase Orders (PO), and GRN work?",
-    "HealthSync follows the EcoGreen-style 5-stage pharmacy flow: Low-Stock Shortbook, Print/WhatsApp Purchase Orders, Goods Receipt Note (GRN) with duplicate invoice protection, atomic FEFO batch stock-in, and Expiry Returns."
+    "Included in Advanced and Pro: Low-Stock Shortbook, Print/WhatsApp Purchase Orders, Goods Receipt Note (GRN) with duplicate invoice protection, atomic FEFO batch deduction on consultation completion, and Expiry Returns."
   ],
   [
-    "Can we import our existing medicines and suppliers?",
-    "Yes. Our built-in CSV Master Importer validates and loads your entire medicine catalog, batches, expiry dates, and supplier directory in minutes."
+    "Can we import our existing medicines and batch catalog?",
+    "Yes. Our built-in Medicine Master Import (CSV & Excel .xlsx) validates and deduplicates SKUs, maps brand and generic compositions, restocks existing batches, and exports an import_errors audit CSV if any row needs attention."
   ],
   [
-    "How do we contact Customer Support or book onboarding?",
+    "How do we contact Support or book a Turnkey Laptop + Printer Setup?",
     "Call or WhatsApp our dedicated support desk anytime at 9400033158."
   ]
 ]
