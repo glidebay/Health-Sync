@@ -7,7 +7,7 @@ export default function App() {
     <div className="faq-grid">
       <div className="introduction">
         <h2 id="faq-title">Questions? We've got answers.</h2>
-        <p>Still stuck? Mail <a href="mailto:hello@cap.so">hello@cap.so</a> and a human answers.</p>
+        <p>Still have questions? Call <a href="tel:+919400033158">9400033158</a> or <a href="https://healthsync-amber.vercel.app/?clinic=aster-prime-clinic" target="_blank" rel="noopener noreferrer">open Aster Prime Portal</a>.</p>
       </div>
       <div className="questions">
         {faqs.map(([question, answer]) => <details key={question}>

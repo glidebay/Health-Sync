@@ -104,7 +104,7 @@ export function DashboardView({
   const [pavilionSummary, setPavilionSummary] = useState<any>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
-  const [activeTooltipIndex, setActiveTooltipIndex] = useState<number>(6);
+  const [activeTooltipIndex, setActiveTooltipIndex] = useState<number | null>(null);
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
 
   const lateGraceMins = useMemo(() => {
@@ -813,7 +813,7 @@ Register new appointments, reschedule existing bookings, or reallocate patients 
           >
             <div className="relative z-10 flex flex-col items-end text-right space-y-2">
               <span className="text-[11px] font-medium uppercase tracking-wider text-blue-200">
-                Chamber Telemetry
+                Chamber Monitoring
               </span>
               <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/20 border border-white/30 text-white font-medium text-xs backdrop-blur-xs">
                 {pavilionSummary?.telemetry?.active_token

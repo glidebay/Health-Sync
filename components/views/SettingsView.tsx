@@ -44,6 +44,16 @@ import {
   saveUnifiedClinicSettings,
   resetBranchSettingsToDefaults,
 } from '@/lib/clinicSettingsService';
+import { UpgradePlanModal } from '@/components/modals/UpgradePlanModal';
+import {
+  PlanTier,
+  PLAN_CONFIG,
+  canAccessSettingsCategory,
+  getRequiredTierForSettingsCategory,
+  listActivePinSessions,
+  revokePinSession,
+  ActivePinSessionItem,
+} from '@/lib/planFeatures';
 
 interface SettingsViewProps {
   isMobile?: boolean;
@@ -200,14 +210,41 @@ export function SettingsView({
   onRefreshLocations,
   isAdmin = true,
 }: SettingsViewProps) {
-  const { config, updateAllConfigs, refreshConfig, resetConfigToDefaults } = useClinic();
+  const { config, updateAllConfigs, refreshConfig, resetConfigToDefaults, planTier } = useClinic();
 
   const effectiveClinicId = currentLocation?.clinic_id || clinicId || '';
   const effectiveLocationId = currentLocation?.id || '';
 
+  const [upgradeModal, setUpgradeModal] = useState<{
+    isOpen: boolean;
+    requiredTier: PlanTier;
+    featureName: string;
+  }>({ isOpen: false, requiredTier: 'pro', featureName: 'Pro Feature' });
+  const [activeSessions, setActiveSessions] = useState<ActivePinSessionItem[]>([]);
+  const [isLoadingSessions, setIsLoadingSessions] = useState(false);
+
+  const loadActiveSessions = useCallback(async () => {
+    if (!effectiveClinicId || planTier !== 'pro' || !isAdmin) return;
+    setIsLoadingSessions(true);
+    try {
+      const items = await listActivePinSessions(effectiveClinicId);
+      setActiveSessions(items);
+    } finally {
+      setIsLoadingSessions(false);
+    }
+  }, [effectiveClinicId, planTier, isAdmin]);
+
   const [baseClinicConfig, setBaseClinicConfig] = useState<Partial<AppConfig>>({});
   const [edits, setEdits] = useState<Partial<AppConfig>>({});
-  const [activeCategory, setActiveCategory] = useState<string>(CATEGORIES[0].id);
+  const [activeCategory, setActiveCategory] = useState<string>(() =>
+    isAdmin ? CATEGORIES[0].id : 'Doctor & Quota Controls'
+  );
+
+  useEffect(() => {
+    if (activeCategory === 'System, Security & Data Privacy') {
+      void loadActiveSessions();
+    }
+  }, [activeCategory, loadActiveSessions]);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingBranch, setIsLoadingBranch] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -216,11 +253,19 @@ export function SettingsView({
   const isMultiBranch = Boolean(clinicLocations && clinicLocations.length > 1);
 
   const availableCategories = useMemo(() => {
-    if (!isAdmin) {
-      return CATEGORIES.filter((c) => c.id !== 'Multi-Branch & Locations');
+    const base = !isAdmin
+      ? CATEGORIES.filter((c) =>
+          ['Doctor & Quota Controls', 'Shifts & Holidays', 'Custom Prescription'].includes(c.id)
+        )
+      : CATEGORIES;
+    return base.filter((c) => canAccessSettingsCategory(planTier, c.id));
+  }, [isAdmin, planTier]);
+
+  useEffect(() => {
+    if (!availableCategories.some((c) => c.id === activeCategory) && availableCategories[0]) {
+      setActiveCategory(availableCategories[0].id);
     }
-    return CATEGORIES;
-  }, [isAdmin]);
+  }, [availableCategories, activeCategory]);
 
   // Fetch unified branch & clinic settings from Supabase on mount / branch switch
   useEffect(() => {
@@ -590,10 +635,20 @@ export function SettingsView({
           {availableCategories.map((cat) => {
             const Icon = cat.icon;
             const isActive = activeCategory === cat.id;
+            const isPlanLocked = !canAccessSettingsCategory(planTier, cat.id);
+            const reqTier = isPlanLocked ? getRequiredTierForSettingsCategory(cat.id) : null;
             return (
               <button
                 key={cat.id}
                 onClick={(e) => {
+                  if (isPlanLocked && reqTier) {
+                    setUpgradeModal({
+                      isOpen: true,
+                      requiredTier: reqTier,
+                      featureName: cat.label,
+                    });
+                    return;
+                  }
                   setActiveCategory(cat.id);
                   e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
                 }}
@@ -605,6 +660,7 @@ export function SettingsView({
               >
                 <Icon className={`relative z-10 w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
                 <span className="relative z-10 whitespace-nowrap">{cat.label}</span>
+                {isPlanLocked && <Lock className="relative z-10 w-3 h-3 text-amber-500 flex-shrink-0" />}
               </button>
             );
           })}
@@ -911,6 +967,64 @@ export function SettingsView({
         </motion.div>
       )}
 
+        {activeCategory === 'System, Security & Data Privacy' && isAdmin && (
+          <div className="bg-white rounded-2xl border border-[#ECEEF2] p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <h3 className="text-sm font-bold text-[#16191E]">
+                  Plan &amp; Active PIN Devices ({PLAN_CONFIG[planTier].label} Plan)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {Number.isFinite(PLAN_CONFIG[planTier].maxDevicesPerPin)
+                    ? `Up to ${PLAN_CONFIG[planTier].maxDevicesPerPin} concurrent device(s) per PIN.`
+                    : 'Unlimited concurrent devices per PIN with live session force-logout.'}
+                </p>
+              </div>
+              {planTier === 'pro' && (
+                <button
+                  type="button"
+                  onClick={() => void loadActiveSessions()}
+                  disabled={isLoadingSessions}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                >
+                  {isLoadingSessions ? 'Refreshing...' : 'Refresh Devices'}
+                </button>
+              )}
+            </div>
+
+            {planTier === 'pro' && (
+              activeSessions.length === 0 ? (
+                <p className="text-xs text-slate-400">No active PIN sessions recorded in the last 10 minutes.</p>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
+                  {activeSessions.map((s) => (
+                    <div key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs bg-slate-50/40">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#16191E] truncate">
+                          {s.device_label || 'Web Browser'} • <span className="uppercase text-blue-700">{s.pin_role}</span>
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Last active: {new Date(s.last_seen_at).toLocaleTimeString()}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await revokePinSession(undefined, s.id);
+                          void loadActiveSessions();
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-semibold text-[11px] transition cursor-pointer flex-shrink-0"
+                      >
+                        Force Logout
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+          </div>
+        )}
+
         {onLogout && (
           <motion.div
             variants={fadeScale}
@@ -974,6 +1088,14 @@ export function SettingsView({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <UpgradePlanModal
+        isOpen={upgradeModal.isOpen}
+        onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
+        currentTier={planTier}
+        requiredTier={upgradeModal.requiredTier}
+        featureName={upgradeModal.featureName}
+      />
     </motion.div>
   );
 }

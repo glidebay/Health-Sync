@@ -11,7 +11,6 @@ import {
   TrendingDown,
   BarChart3,
   AlertCircle,
-  Sparkles,
   Calendar,
   Activity,
   Building2,
@@ -820,7 +819,7 @@ export function AnalyticsView({
       setFetchError(null);
 
       try {
-        // 1. Primary: Single-call PostgreSQL RPC returning all 11 datasets in one round-trip
+        // 1. Primary: -call  RPC  all 11 datasets in one round-trip
         const rpcData = await fetchFullAnalyticsDashboardDb({ clinicId, locationId });
         const hasSingleCallPayload = Boolean(rpcData && rpcData.success && Array.isArray(rpcData.appointments));
 
@@ -3323,39 +3322,16 @@ export function AnalyticsView({
                   {branchName}
                 </span>
               )}
-              {isSampleMode ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200/80">
-                  <Sparkles className="w-3 h-3 text-amber-600" />
-                  Sample preview data
-                </span>
-              ) : realAppointments.length === 0 ? (
+              {realAppointments.length === 0 && (
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-50 text-slate-600 border border-slate-200">
                   No Recorded Visits Yet
                 </span>
-              ) : null}
+              )}
             </div>
             <p className="text-xs text-slate-500 mt-1">
               Understand clinic activity, patient flow &amp; operational efficiency.
             </p>
           </div>
-
-          {realAppointments.length === 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowSamplePreview((prev) => !prev);
-                resetDoctorPages();
-              }}
-              className={`self-start lg:self-auto px-4 py-2 rounded-full text-xs font-medium border transition cursor-pointer inline-flex items-center gap-1.5 ${
-                showSamplePreview
-                  ? 'bg-amber-50 text-amber-800 border-amber-300'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-[#2563EB] hover:text-white hover:border-[#2563EB]'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{showSamplePreview ? 'Exit Sample Preview' : 'Preview Sample Data'}</span>
-            </button>
-          )}
         </div>
 
         <div className="pt-5 border-t border-slate-100 flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">

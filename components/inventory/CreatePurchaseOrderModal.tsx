@@ -55,10 +55,15 @@ export function CreatePurchaseOrderModal({
     setPoDate(new Date().toISOString().slice(0, 10));
     setExpectedDate('');
 
+    const cleanPhone = (phone?: string | null) => {
+      const p = (phone || '').trim();
+      return p && !p.includes('@') ? p : '';
+    };
+
     if (suppliers.length > 0 && !selectedSupplierId) {
       setSelectedSupplierId(suppliers[0].id);
       setSupplierName(suppliers[0].name);
-      setSupplierPhone(suppliers[0].phone || '');
+      setSupplierPhone(cleanPhone(suppliers[0].phone));
       setSupplierGstin(suppliers[0].gstin || '');
     }
 
@@ -84,8 +89,9 @@ export function CreatePurchaseOrderModal({
     setSelectedSupplierId(id);
     const found = suppliers.find((s) => s.id === id);
     if (found) {
+      const p = (found.phone || '').trim();
       setSupplierName(found.name);
-      setSupplierPhone(found.phone || '');
+      setSupplierPhone(p && !p.includes('@') ? p : '');
       setSupplierGstin(found.gstin || '');
     } else {
       setSupplierName('');

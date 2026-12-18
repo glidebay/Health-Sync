@@ -6,12 +6,12 @@ function FooterGroup({ title, links, index }) {
   const [open, setOpen] = useState(false);
   return <section className={'link-group' + (open ? ' is-open' : '')}>
     <button className="group-toggle" aria-expanded={open} aria-controls={`links-${index}`} onClick={() => setOpen(!open)}>{title}<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg></button>
-    {title === 'Tools' ? <a className="group-heading" href="https://cap.so/tools">Tools</a> : <h3 className="group-heading">{title}</h3>}
-    <div className="collapse" id={`links-${index}`}><div className="collapse-inner"><ul>{links.map(([text, href, target]) => <li key={text}><a href={new URL(href, 'https://cap.so').href} target={target || undefined} rel={target ? 'noopener noreferrer' : undefined}>{text}</a></li>)}</ul></div></div>
+    {title === 'Tools' ? <a className="group-heading" href="#platforms">Tools</a> : <h3 className="group-heading">{title}</h3>}
+    <div className="collapse" id={`links-${index}`}><div className="collapse-inner"><ul>{links.map(([text, href, target]) => <li key={text}><a href={href} target={target || undefined} rel={target ? 'noopener noreferrer' : undefined}>{text}</a></li>)}</ul></div></div>
   </section>;
 }
 function Badge({ label }) {
-  return <a className="badge" href="https://trust.cap.so" target="_blank" rel="noopener noreferrer" title={`${label} — compliant`} aria-label={`${label} compliant. View Cap's Trust Portal`}>
+  return <a className="badge" href="#ownership" title={`${label} — clinic isolation`} aria-label={`${label} clinic isolation and security controls`}>
     <svg viewBox="0 0 44 44" fill="none" aria-hidden="true"><circle cx="22" cy="22" r="21" stroke="currentColor"/><circle cx="22" cy="22" r="17.5" stroke="currentColor" strokeDasharray="1 2.5"/>{label === 'ISO 27001' ? <><text x="22" y="21" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="currentColor">ISO</text><text x="22" y="29.5" textAnchor="middle" fontSize="6.5" fontWeight="600" letterSpacing=".4" fill="currentColor">27001</text></> : <text x="22" y="25.5" textAnchor="middle" fontSize={label === 'HIPAA' ? '8' : '8.5'} fontWeight="700" letterSpacing={label === 'HIPAA' ? '.1' : '.2'} fill="currentColor">{label}</text>}</svg>
   </a>;
 }

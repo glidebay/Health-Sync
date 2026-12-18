@@ -73,7 +73,7 @@ export function getDoctorsLocal(clinicId?: string, locationId?: string): DbDocto
         }
       }
     }
-  } catch {}
+  } catch { }
   return [];
 }
 
@@ -96,7 +96,7 @@ export function saveDoctorsLocal(doctors: DbDoctor[], clinicId?: string, locatio
   try {
     const key = `healthsync_doctors_cache_${clinicId || 'all'}_${locationId || 'all'}`;
     localStorage.setItem(key, JSON.stringify(doctors));
-  } catch {}
+  } catch { }
 }
 
 export async function getDoctorClinicInfo(doctorId: string): Promise<{ clinicId: string; clinicName: string; isAdmin: boolean }> {
@@ -132,7 +132,7 @@ export async function getDoctorClinicInfo(doctorId: string): Promise<{ clinicId:
         isAdmin: Boolean(doc.is_admin_doctor),
       };
     }
-  } catch {}
+  } catch { }
 
   return { clinicId: '33ef6459-44ae-45b7-8726-ce71abf51832', clinicName: 'HealthSync Medical Center', isAdmin: false };
 }
@@ -381,7 +381,7 @@ export async function verifyDoctorPin(
             matchedDoctor = doc;
             break;
           }
-        } catch {}
+        } catch { }
       }
     }
 
@@ -568,7 +568,7 @@ function getOfflineCachedQueue(locationId?: string): FormattedQueuePatient[] {
         }
       }
     }
-  } catch {}
+  } catch { }
   return DEFAULT_FALLBACK_QUEUE;
 }
 
@@ -577,14 +577,14 @@ function saveOfflineCachedQueue(queue: FormattedQueuePatient[]): void {
     if (typeof window !== 'undefined' && Array.isArray(queue) && queue.length > 0) {
       localStorage.setItem(LOCAL_QUEUE_CACHE_KEY, JSON.stringify(queue));
     }
-  } catch {}
+  } catch { }
 }
 
 export async function fetchClinicLocations(clinicId?: string): Promise<DbClinicLocation[]> {
   try {
     let query = supabase
       .from('clinic_locations')
-      .select('*')
+      .select('*, clinics(name)')
       .eq('is_active', true)
       .order('branch_name', { ascending: true });
 
@@ -600,7 +600,13 @@ export async function fetchClinicLocations(clinicId?: string): Promise<DbClinicL
       console.warn('Error fetching clinic_locations:', error.message);
       return DEFAULT_FALLBACK_LOCATIONS;
     }
-    return (data && data.length > 0 ? data : DEFAULT_FALLBACK_LOCATIONS) as DbClinicLocation[];
+    const mapped = (data || []).map((row: any) => ({
+      ...row,
+      clinic_name:
+        row.clinics?.name ||
+        (row.clinic_name && row.clinic_name !== 'HealthSync Medical Center' ? row.clinic_name : undefined),
+    }));
+    return (mapped.length > 0 ? mapped : DEFAULT_FALLBACK_LOCATIONS) as DbClinicLocation[];
   } catch (err) {
     console.warn('Clinic locations fetch exception:', err);
     return DEFAULT_FALLBACK_LOCATIONS;
@@ -843,20 +849,9 @@ export function clearDoctorSessionLocal(): void {
   }
 }
 
-export async function logoutDoctorSessionDb(doctorId?: string): Promise<void> {
+export async function logoutDoctorSessionDb(_doctorId?: string): Promise<void> {
   clearDoctorSessionLocal();
   try {
-    if (doctorId) {
-      await supabase
-        .from('doctors')
-        .update({ pin_session_until: null })
-        .eq('id', doctorId);
-    } else {
-      await supabase
-        .from('doctors')
-        .update({ pin_session_until: null })
-        .not('id', 'is', null);
-    }
     await supabase.rpc('end_pin_session');
   } catch (err) {
     console.warn('Error clearing doctor session in Supabase:', err);
@@ -1129,9 +1124,9 @@ export async function fetchPatientAppointmentsFromDb(params?: {
       p_clinic_id: effectiveClinicId || null,
     });
 
-    // Direct query when fetching all doctors (or if RPC errors/omits other doctors)
+    // Use SECURITY DEFINER RPC result whenever available (works with RLS/publishable key)
     let rawRows: any[] = [];
-    if (!error && Array.isArray(data) && params?.doctorId) {
+    if (!error && Array.isArray(data)) {
       rawRows = data;
     } else {
       let directQuery = supabase
@@ -1187,11 +1182,11 @@ export async function fetchPatientAppointmentsFromDb(params?: {
           const sched = row.scheduled_time ? new Date(row.scheduled_time) : null;
           const slotStr = sched
             ? sched.toLocaleTimeString('en-US', {
-                timeZone: 'Asia/Kolkata',
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: true,
-              })
+              timeZone: 'Asia/Kolkata',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: true,
+            })
             : '10:00 AM';
           const dateStr = sched
             ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(sched)
@@ -1281,15 +1276,99 @@ export async function fetchPatientAppointmentsFromDb(params?: {
   }
 }
 
+export interface FollowUpDueItem {
+  appointmentId: string;
+  patientId: string;
+  patientName: string;
+  phone?: string;
+  doctorId?: string;
+  doctorName?: string;
+  nextVisitDate: string;
+  lastVisitDate?: string;
+}
+
+/**
+ * Fetches completed visits whose scheduled next_visit_date matches the selected date.
+ */
+export async function fetchFollowUpDuePatients(params: {
+  date: string;
+  clinicId?: string;
+  locationId?: string;
+  doctorId?: string;
+}): Promise<FollowUpDueItem[]> {
+  try {
+    let query = supabase
+      .from('appointments')
+      .select(`
+        id,
+        patient_id,
+        doctor_id,
+        next_visit_date,
+        scheduled_time,
+        patient:patients (
+          id,
+          full_name,
+          phone_number
+        ),
+        doctor:doctors (
+          full_name
+        )
+      `)
+      .eq('next_visit_date', params.date)
+      .eq('status', 'Completed')
+      .order('scheduled_time', { ascending: false });
+
+    if (params.locationId) {
+      query = query.eq('location_id', params.locationId);
+    } else if (params.clinicId) {
+      query = query.eq('clinic_id', params.clinicId);
+    }
+    if (params.doctorId) {
+      query = query.eq('doctor_id', params.doctorId);
+    }
+
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) {
+      if (error) console.warn('fetchFollowUpDuePatients error:', error.message);
+      return [];
+    }
+
+    const seenPatients = new Set<string>();
+    const results: FollowUpDueItem[] = [];
+    for (const row of data as any[]) {
+      const pObj = Array.isArray(row.patient) ? row.patient[0] : row.patient;
+      const dObj = Array.isArray(row.doctor) ? row.doctor[0] : row.doctor;
+      const pid = String(row.patient_id || pObj?.id || '');
+      if (pid && seenPatients.has(pid)) continue;
+      if (pid) seenPatients.add(pid);
+
+      results.push({
+        appointmentId: String(row.id),
+        patientId: pid,
+        patientName: pObj?.full_name || 'Patient',
+        phone: pObj?.phone_number || undefined,
+        doctorId: row.doctor_id || undefined,
+        doctorName: dObj?.full_name || undefined,
+        nextVisitDate: String(row.next_visit_date || params.date),
+        lastVisitDate: row.scheduled_time ? String(row.scheduled_time).slice(0, 10) : undefined,
+      });
+    }
+    return results;
+  } catch (err) {
+    console.warn('fetchFollowUpDuePatients exception:', err);
+    return [];
+  }
+}
+
 export type RegisterWalkinResult =
   | (FormattedQueuePatient & {
-      success: true;
-      message?: string;
-      alreadyInQueue?: boolean;
-      isReturningPatient?: boolean;
-      totalVisits?: number;
-      matchType?: string;
-    })
+    success: true;
+    message?: string;
+    alreadyInQueue?: boolean;
+    isReturningPatient?: boolean;
+    totalVisits?: number;
+    matchType?: string;
+  })
   | { success: false; error: string; message: string; code?: string; patient?: undefined; id?: undefined };
 
 export async function registerWalkinPatientDb(params: {
@@ -1420,6 +1499,8 @@ export async function registerWalkinPatientDb(params: {
       .from('patients')
       .select('id, full_name, age, gender, phone_number, patient_number, display_id')
       .eq('phone_number', patientPhone)
+      .ilike('full_name', cleanName)
+      .limit(1)
       .maybeSingle();
 
     let patientNumber: number | undefined;
@@ -1841,11 +1922,11 @@ export async function rescheduleAppointmentAdvancedDb(
             message: 'Appointment rescheduled successfully!',
             new_slot: params.newTimeIso
               ? new Date(params.newTimeIso).toLocaleTimeString('en-US', {
-                  timeZone: 'Asia/Kolkata',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: true,
-                })
+                timeZone: 'Asia/Kolkata',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              })
               : undefined,
             new_time: params.newTimeIso || undefined,
           };
@@ -1885,7 +1966,7 @@ export async function rescheduleAppointmentAdvancedDb(
               performed_by: 'Reception / Doctor',
             },
           ]);
-        } catch {}
+        } catch { }
       }
     }
 
@@ -2573,7 +2654,7 @@ export function getAppConfigLocal(clinicId?: string, locationId?: string): AppCo
       const parsed = JSON.parse(raw);
       return { ...DEFAULT_APP_CONFIG, ...parsed };
     }
-  } catch {}
+  } catch { }
   return DEFAULT_APP_CONFIG;
 }
 
@@ -2600,7 +2681,7 @@ export function saveAppConfigLocal(config: AppConfig, clinicId?: string, locatio
       delete sanitized.branch_logo_url;
     }
     localStorage.setItem(key, JSON.stringify(sanitized));
-  } catch {}
+  } catch { }
 }
 
 export async function fetchAppConfigDb(clinicId?: string, locationId?: string): Promise<AppConfig> {
@@ -2937,8 +3018,8 @@ export async function logAuditEvent(params: {
       params.category === 'security' || params.category === 'admin'
         ? 1
         : params.category === 'appointment'
-        ? 2
-        : 3;
+          ? 2
+          : 3;
 
     if (tier < requiredTier) return;
 
@@ -2955,7 +3036,7 @@ export async function logAuditEvent(params: {
         details: payloadDetails,
       },
     ]);
-  } catch {}
+  } catch { }
 }
 
 export async function searchPatientsDb(query: string): Promise<DbPatient[]> {
@@ -3205,7 +3286,7 @@ export async function getDoctorSlotsForDate(
         const stored = localStorage.getItem('healthsync_clinic_holidays');
         if (stored) holidaysList = JSON.parse(stored);
       }
-    } catch (_) {}
+    } catch (_) { }
 
     const holMatch = holidaysList.find((h: any) => h.date === dateStr);
     if (holMatch && holMatch.type === 'full-day') {
@@ -3230,7 +3311,7 @@ export async function getDoctorSlotsForDate(
         const stored = localStorage.getItem('healthsync_quota_overrides');
         if (stored) overridesList = JSON.parse(stored);
       }
-    } catch (_) {}
+    } catch (_) { }
 
     const ovrMatch = overridesList.find((o: any) => o.doctorId === doctorId && o.date === dateStr);
     if (ovrMatch && ovrMatch.customQuota) {
@@ -3654,6 +3735,8 @@ export async function bookAppointmentSlotDb(
       .from('patients')
       .select('id, full_name, age, gender, phone_number, patient_number, display_id')
       .eq('phone_number', cleanPhone)
+      .ilike('full_name', cleanName)
+      .limit(1)
       .maybeSingle();
 
     if (existingPatient) {
@@ -4421,34 +4504,34 @@ export async function fetchBranchVisitLogDb(params?: {
 
     const mapped: Patient[] = Array.isArray(data.visits)
       ? data.visits.map((item: any) => {
-          const qTokenNo = typeof item.queue_token_no === 'number' ? item.queue_token_no : 1;
-          const tokenDisplay = item.token_display && item.token_display !== '--'
-            ? item.token_display
-            : `P${String(qTokenNo).padStart(3, '0')}`;
+        const qTokenNo = typeof item.queue_token_no === 'number' ? item.queue_token_no : 1;
+        const tokenDisplay = item.token_display && item.token_display !== '--'
+          ? item.token_display
+          : `P${String(qTokenNo).padStart(3, '0')}`;
 
-          return {
-            id: item.id,
-            patientDbId: item.patient_id,
-            name: item.patient_name || 'Patient',
-            age: item.patient_age || 30,
-            gender: (item.patient_gender?.toLowerCase() === 'female' ? 'Female' : 'Male') as 'Male' | 'Female' | 'Other',
-            phone: item.patient_phone || undefined,
-            status: normalizePatientStatus(item.status),
-            time: item.formatted_time || '10:00 AM',
-            appointmentDate: item.scheduled_time
-              ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(item.scheduled_time))
-              : undefined,
-            tokenNumber: tokenDisplay,
-            queueTokenNo: qTokenNo,
-            patientNumber: qTokenNo,
-            displayId: tokenDisplay,
-            priority: (item.priority === 'Urgent' ? 'Urgent' : 'Normal') as 'Normal' | 'Urgent',
-            scheduledTime: item.scheduled_time,
-            visitType: item.visit_type || 'Walk-in',
-            cancellationReason: item.reschedule_reason || undefined,
-            locationId: item.location_id || scope.locationId,
-          };
-        })
+        return {
+          id: item.id,
+          patientDbId: item.patient_id,
+          name: item.patient_name || 'Patient',
+          age: item.patient_age || 30,
+          gender: (item.patient_gender?.toLowerCase() === 'female' ? 'Female' : 'Male') as 'Male' | 'Female' | 'Other',
+          phone: item.patient_phone || undefined,
+          status: normalizePatientStatus(item.status),
+          time: item.formatted_time || '10:00 AM',
+          appointmentDate: item.scheduled_time
+            ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(item.scheduled_time))
+            : undefined,
+          tokenNumber: tokenDisplay,
+          queueTokenNo: qTokenNo,
+          patientNumber: qTokenNo,
+          displayId: tokenDisplay,
+          priority: (item.priority === 'Urgent' ? 'Urgent' : 'Normal') as 'Normal' | 'Urgent',
+          scheduledTime: item.scheduled_time,
+          visitType: item.visit_type || 'Walk-in',
+          cancellationReason: item.reschedule_reason || undefined,
+          locationId: item.location_id || scope.locationId,
+        };
+      })
       : [];
 
     return {
