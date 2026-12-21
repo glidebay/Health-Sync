@@ -159,6 +159,45 @@ const CSS = `
 .oh .watch{animation:oh-rise .8s cubic-bezier(.2,.8,.2,1) .76s both}
 .oh .lines .base{stroke-dasharray:var(--len);animation:oh-draw 1.2s cubic-bezier(.5,0,.2,1) 1.3s both}
 .oh .corner{animation:oh-rise .9s cubic-bezier(.2,.8,.2,1) 1.15s both}
+
+/* Dedicated crisp mobile layout (<= 767px) */
+.oh .oh-mobile{display:none}
+@media (max-width: 767px){
+  .oh{height:auto!important;overflow:hidden}
+  .oh .oh-stage{display:none!important}
+  .oh .oh-mobile{display:flex;flex-direction:column;align-items:center;padding:18px 20px 36px;background:#fbfaf7;font-family:"Inter",system-ui,sans-serif;color:#111;position:relative;text-align:center}
+  .oh .ohm-nav{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+  .oh .ohm-logo{display:inline-flex;align-items:center;gap:8px;font-size:19px;font-weight:600;letter-spacing:-0.035em;color:#111;text-decoration:none}
+  .oh .ohm-logo img{width:26px;height:26px;border-radius:7px;object-fit:contain}
+  .oh .ohm-logo sup{font-size:9px;font-weight:500;vertical-align:super;position:relative;top:-2px;margin-left:1px}
+  .oh .ohm-cta-sm{display:inline-flex;align-items:center;gap:6px;padding:9px 15px;border-radius:999px;background:#151515;color:#fff;font-size:13px;font-weight:500;text-decoration:none;white-space:nowrap}
+  .oh .ohm-cta-sm svg{width:11px;height:11px}
+  .oh .ohm-nav-pills{width:100%;display:flex;align-items:center;justify-content:center;gap:4px;padding:4px;border-radius:999px;background:#f4f2ed;border:1px solid #e7e4dd;margin-bottom:26px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .oh .ohm-nav-pills button{padding:7px 13px;border-radius:999px;font-size:12.5px;font-weight:500;color:#444;white-space:nowrap;border:0;background:transparent;cursor:pointer}
+  .oh .ohm-nav-pills button.on{background:#fff;color:#111;box-shadow:0 1px 3px rgba(0,0,0,0.08)}
+  .oh .ohm-h1{font-family:"Newsreader",Georgia,serif;font-size:44px;line-height:1.02;letter-spacing:-0.045em;color:#121212;margin:0}
+  .oh .ohm-h1 em{display:block;font-style:italic;font-weight:400}
+  .oh .ohm-sub{margin:16px auto 0;max-width:340px;font-size:14.5px;line-height:1.55;color:#666561}
+  .oh .ohm-actions{margin-top:22px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
+  .oh .ohm-btn-dark{height:48px;border-radius:24px;background:#141414;color:#fff;font-size:15px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;box-shadow:0 10px 24px -12px rgba(0,0,0,0.45)}
+  .oh .ohm-btn-dark svg{width:12px;height:12px}
+  .oh .ohm-btn-light{height:46px;border-radius:24px;background:#fff;color:#141414;font-size:14.5px;font-weight:500;border:1px solid #e2e0da;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+  .oh .ohm-btn-light i{width:20px;height:20px;border-radius:50%;background:#141414;display:grid;place-items:center}
+  .oh .ohm-btn-light i svg{width:7px;height:7px;margin-left:1px}
+  .oh .ohm-arch{position:relative;margin-top:28px;width:100%;max-width:310px;height:390px;border-radius:165px 165px 26px 26px;overflow:hidden;background:#eef0ec;box-shadow:0 28px 60px -28px rgba(15,23,42,0.32),0 0 0 8px rgba(255,255,255,0.65)}
+  .oh .ohm-arch img{width:100%;height:100%;object-fit:cover;object-position:50% 18%}
+  .oh .ohm-arch .doc-vignette{position:absolute;inset:0;background:linear-gradient(180deg,rgba(251,250,247,0.06) 0%,rgba(15,23,42,0) 45%,rgba(15,23,42,0.5) 80%,rgba(15,23,42,0.86) 100%)}
+  .oh .ohm-arch .core-pill{top:18px;font-size:10px;padding:6px 12px}
+  .oh .ohm-arch .core-hud{left:12px;right:12px;bottom:14px;padding:12px 14px;border-radius:18px}
+  .oh .ohm-chips{margin-top:22px;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:360px}
+  .oh .ohm-chip{padding:10px 12px;border-radius:14px;background:#fff;border:1px solid #eae8e2;display:flex;align-items:center;gap:9px;text-align:left;box-shadow:0 4px 12px -8px rgba(0,0,0,0.1)}
+  .oh .ohm-chip b{display:block;font-size:12.5px;font-weight:600;color:#141414}
+  .oh .ohm-chip small{display:block;font-size:10.5px;color:#73726e;line-height:1.25}
+  .oh .ohm-chip .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+  .oh .ohm-trust{margin-top:22px;font-size:12.5px;color:#73726e;display:flex;flex-direction:column;align-items:center;gap:8px}
+  .oh .ohm-avs{display:flex;align-items:center}
+  .oh .ohm-avs i{width:28px;height:28px;border-radius:50%;background:#d8dce2 center/cover;border:2px solid #fbfaf7;margin-right:-7px}
+}
 `;
 
 const ICONS: Record<string, string> = {
@@ -179,7 +218,6 @@ const TILES: Record<string, string> = {
 };
 
 type Panel = [number, number, number, number, string, any?];
-// [angle, arc, y, height, kind, extra]
 // Evenly spaced 9 panels at 40° intervals around the 360° cylinder — zero overlap guaranteed.
 const PANELS: Panel[] = [
   [0.0, 31.0, -4, 76, "card", ["ic-g", "wa", "WhatsApp", "Instant slots & passes."]],
@@ -334,34 +372,10 @@ export function HealthSyncOrbitHero({ ringSeconds = 46 }: { ringSeconds?: number
           <span>HealthSync<sup>®</sup></span>
         </a>
         <nav className="abs menu" aria-label="Primary">
-          <button
-            type="button"
-            className={activeNav === "features" ? "on" : undefined}
-            onClick={() => handleNavClick("features", "#instant")}
-          >
-            Features
-          </button>
-          <button
-            type="button"
-            className={activeNav === "how" ? "on" : undefined}
-            onClick={() => handleNavClick("how", ".demo")}
-          >
-            How it works
-          </button>
-          <button
-            type="button"
-            className={activeNav === "pharmacy" ? "on" : undefined}
-            onClick={() => handleNavClick("pharmacy", "#agents")}
-          >
-            Pharmacy
-          </button>
-          <button
-            type="button"
-            className={activeNav === "pricing" ? "on" : undefined}
-            onClick={() => handleNavClick("pricing", "#pricing")}
-          >
-            Pricing
-          </button>
+          <button type="button" className={activeNav === "features" ? "on" : undefined} onClick={() => handleNavClick("features", "#instant")}>Features</button>
+          <button type="button" className={activeNav === "how" ? "on" : undefined} onClick={() => handleNavClick("how", ".demo")}>How it works</button>
+          <button type="button" className={activeNav === "pharmacy" ? "on" : undefined} onClick={() => handleNavClick("pharmacy", "#agents")}>Pharmacy</button>
+          <button type="button" className={activeNav === "pricing" ? "on" : undefined} onClick={() => handleNavClick("pricing", "#pricing")}>Pricing</button>
         </nav>
         <a
           className="abs app"
@@ -531,6 +545,108 @@ export function HealthSyncOrbitHero({ ringSeconds = 46 }: { ringSeconds?: number
           <br />
           More patient care.
         </p>
+      </div>
+
+      {/* Dedicated crisp mobile layout (<= 767px) */}
+      <div className="oh-mobile">
+        <div className="ohm-nav">
+          <a className="ohm-logo" href="#top">
+            <img src="/images/healthsync-logo.png" alt="HealthSync logo" />
+            <span>HealthSync<sup>®</sup></span>
+          </a>
+          <a
+            className="ohm-cta-sm"
+            href="https://healthsync-amber.vercel.app/?clinic=healthsync-clinic"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open Portal <Arrow d="M3 9L9 3M4 3h5v5" />
+          </a>
+        </div>
+
+        <div className="ohm-nav-pills" role="navigation" aria-label="Mobile sections">
+          <button type="button" className={activeNav === "features" ? "on" : undefined} onClick={() => handleNavClick("features", "#instant")}>Features</button>
+          <button type="button" className={activeNav === "how" ? "on" : undefined} onClick={() => handleNavClick("how", ".demo")}>Demo</button>
+          <button type="button" className={activeNav === "pharmacy" ? "on" : undefined} onClick={() => handleNavClick("pharmacy", "#agents")}>Pharmacy</button>
+          <button type="button" className={activeNav === "pricing" ? "on" : undefined} onClick={() => handleNavClick("pricing", "#pricing")}>Pricing</button>
+        </div>
+
+        <h1 className="ohm-h1">
+          The complete clinic OS
+          <em>for modern clinics.</em>
+        </h1>
+        <p className="ohm-sub">
+          WhatsApp slot booking, live token queues, Doctor PIN consults, calibrated A4 Rx printing, and FEFO pharmacy — in one space.
+        </p>
+
+        <div className="ohm-actions">
+          <a
+            className="ohm-btn-dark"
+            href="https://healthsync-amber.vercel.app/?clinic=healthsync-clinic"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open Web Portal <Arrow d="M1.5 6h9M7 2.5L10.5 6 7 9.5" />
+          </a>
+          <button type="button" className="ohm-btn-light" onClick={scrollToDemo}>
+            <i>
+              <svg viewBox="0 0 8 8">
+                <path d="M1 .6v6.8L7 4z" fill="#fff" />
+              </svg>
+            </i>
+            See how it works
+          </button>
+        </div>
+
+        <div className="ohm-arch">
+          <img src="/images/doctor-presenter.jpg" alt="HealthSync clinical consultation" />
+          <div className="doc-vignette" aria-hidden="true" />
+          <div className="core-pill">
+            <i />
+            <span>TOKEN P014 · IN CABIN</span>
+          </div>
+          <div className="core-hud">
+            <div className="core-hud-top">
+              <strong>Live Telemetry</strong>
+              <span>SYNCED</span>
+            </div>
+            <svg className="core-ecg" viewBox="0 0 340 36" aria-hidden="true">
+              <path className="track" d="M0 20 L65 20 L78 20 L86 11 L95 29 L106 3 L116 32 L124 20 L155 20 L215 20 L226 20 L234 11 L243 29 L254 3 L264 32 L272 20 L340 20" />
+              <path className="beat" d="M0 20 L65 20 L78 20 L86 11 L95 29 L106 3 L116 32 L124 20 L155 20 L215 20 L226 20 L234 11 L243 29 L254 3 L264 32 L272 20 L340 20" />
+            </svg>
+            <div className="core-hud-stats">
+              <span>Queue: <b>Live</b></span>
+              <span>Rx: <b>0.4s</b></span>
+              <span>Stock: <b>FEFO</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div className="ohm-chips">
+          {[
+            { color: "#10b981", title: "WhatsApp", desc: "Instant slots & passes" },
+            { color: "#7c3aed", title: "Live Queue", desc: "Tokens & urgent shifts" },
+            { color: "#2563eb", title: "Rx Print", desc: "Calibrated A4 pads" },
+            { color: "#e11d48", title: "PO & GRN", desc: "Shortbook to billing" },
+          ].map((item) => (
+            <div className="ohm-chip" key={item.title}>
+              <span className="dot" style={{ background: item.color }} />
+              <div>
+                <b>{item.title}</b>
+                <small>{item.desc}</small>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="ohm-trust">
+          <div className="ohm-avs" aria-hidden="true">
+            {AVATARS_TRUST.map((src) => (
+              <i key={src} style={{ backgroundImage: `url(${src})` }} />
+            ))}
+          </div>
+          <span>Trusted by modern clinics &amp; pharmacies nationwide.</span>
+        </div>
       </div>
     </section>
   );
