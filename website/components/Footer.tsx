@@ -20,17 +20,18 @@ export function Footer({ onOpenLegal }: FooterProps) {
           </div>
           <p className="text-xs text-slate-400 max-w-sm">
             Complete Clinic, WhatsApp Booking &amp; Pharmacy Operating System —
-            available as a pre-configured Windows Desktop App &amp; Cloud Web Portal.
+            available as a Cloud Web Portal.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-5 text-xs text-slate-300">
           <a
-            href="#download"
+            href="https://healthsync-amber.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 hover:text-white transition"
           >
-            <Download className="w-3.5 h-3.5 text-blue-400" />
-            <span>Windows App</span>
+            <span>Open Portal</span>
           </a>
           <button
             type="button"

@@ -19,7 +19,6 @@ export default function App() {
             <span>Basic · Advanced · Pro Tiers</span>
           </div>
           <div className="actions">
-            {/* WINDOWS_APP_HIDDEN: <a className="primary" href="/downloads/HealthSync-Setup-0.1.0.exe" download>Download Windows App (.exe)</a> */}
             <a className="primary" href="https://healthsync-amber.vercel.app" target="_blank" rel="noopener noreferrer">
               Open HealthSync Portal
             </a>

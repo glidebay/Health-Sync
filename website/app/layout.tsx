@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import SmoothScroll from "../components/SmoothScroll";
 
 export const metadata: Metadata = {
-  title: "Cap — Beautiful screen recordings, owned by you",
+  title: "HealthSync — The Complete Clinic Operating System",
   description:
-    "Lightweight, open source screen recording and instant sharing.",
+    "WhatsApp slot booking, live token queues, Doctor PIN consultation, calibrated A4 Rx printing, and FEFO pharmacy ERP.",
+  icons: {
+    icon: "/images/healthsync-logo.png",
+  },
 };
 
 export default function RootLayout({
@@ -14,7 +18,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <SmoothScroll>{children}</SmoothScroll>
+      </body>
     </html>
   );
 }

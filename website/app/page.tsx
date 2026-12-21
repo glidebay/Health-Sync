@@ -7,7 +7,6 @@ import { LegalModal } from "../components/LegalModal";
 import "../src/sections/hero-and-recorder/style.css";
 import "../src/sections/instant-mode/style.css";
 import "../src/sections/studio-mode/style.css";
-import "../src/sections/download-call-to-action/style.css";
 import "../src/sections/screenshot-mode/style.css";
 import "../src/sections/cap-ai/style.css";
 import "../src/sections/recording-ownership-and/style.css";
@@ -20,10 +19,12 @@ import "../src/sections/frequently-asked-questions/style.css";
 import "../src/sections/final-upgrade-call-to-action/style.css";
 import "../src/sections/footer/style.css";
 
-const HeroAndRecorder = dynamic(() => import("../src/sections/hero-and-recorder/App.jsx"), { ssr: false });
+const HeroAndRecorder = dynamic(() => import("../src/sections/hero-and-recorder/App.jsx"), {
+  ssr: false,
+  loading: () => <div style={{ minHeight: "100vh", background: "#fbfaf7" }} />,
+});
 const InstantMode = dynamic(() => import("../src/sections/instant-mode/App.jsx"), { ssr: false });
 const StudioMode = dynamic(() => import("../src/sections/studio-mode/App.jsx"), { ssr: false });
-const DownloadCallToAction = dynamic(() => import("../src/sections/download-call-to-action/App.jsx"), { ssr: false });
 const ScreenshotMode = dynamic(() => import("../src/sections/screenshot-mode/RxPadShowcase.jsx"), { ssr: false });
 const CapAi = dynamic(() => import("../src/sections/cap-ai/App.jsx"), { ssr: false });
 const RecordingOwnershipAnd = dynamic(() => import("../src/sections/recording-ownership-and/App.jsx"), { ssr: false });
@@ -60,9 +61,6 @@ export default function CapWebsitePage() {
       <div className="hero-and-recorder-root"><HeroAndRecorder /></div>
       <div className="instant-mode-root"><InstantMode /></div>
       <div className="studio-mode-root"><StudioMode /></div>
-      {/* WINDOWS_APP_HIDDEN: Uncomment when Windows Desktop App is ready (see WINDOWS_DESKTOP_GUIDE.md)
-      <div className="download-call-to-action-root"><DownloadCallToAction /></div>
-      */}
       <div className="screenshot-mode-root"><ScreenshotMode /></div>
       <div className="cap-ai-root"><CapAi /></div>
       <div className="recording-ownership-and-root"><RecordingOwnershipAnd /></div>

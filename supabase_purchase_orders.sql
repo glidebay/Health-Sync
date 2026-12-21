@@ -1,6 +1,6 @@
 -- ============================================================================
 -- HEALTHSYNC PHARMACY ERP: PURCHASE ORDERS, GRN & PURCHASE RETURNS
--- EcoGreen / Marg / Medeil-style 5-stage workflow with atomic FEFO stock-in.
+-- 5-stage pharmacy ERP workflow with atomic FEFO stock-in.
 -- Safe to run multiple times (idempotent).
 -- ============================================================================
 

@@ -83,8 +83,8 @@ nav button:hover,nav button[aria-expanded=true]{background:#efefef;border-radius
 header.island nav>a,header.island nav button{padding:11px 9px}
 header.island .nav-right{gap:3px}
 header.island .nav-right>a{padding:12px 8px}
-main{padding:92px 32px 0}
-.section-shell{border-radius:24px 24px 28px 28px;background:#edf1f6;overflow:hidden}
+main{padding:0}
+.section-shell{border-radius:0;background:#fbfaf7;overflow:hidden}
 .hero{height:660.421875px;position:relative;text-align:center;padding:56px 20px 16px}
 .hero-content{position:relative;z-index:1;max-width:1020px;margin:0 auto}
 .announcement{display:inline-flex;align-items:center;gap:10px;border-radius:25px;background:#111;color:#fff;padding:6px;height:36px;font-size:13px;box-shadow:0 4px 6px #18233316}
@@ -119,7 +119,9 @@ h1{font-size:60px;line-height:.98;font-weight:400;letter-spacing:-1.8px;margin:5
 .platforms img{width:16px;height:16px}
 .platforms a{width:20px;height:24px;display:flex;align-items:center;justify-content:center}
 .windows-icon{font-family:Arial;font-size:24px;line-height:1}
-.sky{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:radial-gradient(80% 42% at 50% 74%,#fff0e080 0%,#fff0e000 72%),linear-gradient(#a3bfea 0%,#c8dbf4 34%,#e2eaf5 64%,#edf1f6 92%)}
+.sky{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:#e8eef6}
+.hero-bg-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;opacity:0.55;filter:saturate(0.92) brightness(1.05);transform:translateZ(0)}
+.hero-bg-scrim{position:absolute;inset:0;background:radial-gradient(ellipse 68% 60% at 50% 48%,rgba(255,255,255,0.82) 0%,rgba(241,245,251,0.58) 58%,rgba(232,238,246,0.4) 100%),linear-gradient(180deg,rgba(255,255,255,0.45) 0%,rgba(241,245,251,0.18) 38%,rgba(237,241,246,0.72) 84%,#edf1f6 100%)}
 .clouds{position:absolute;inset:0;mask-image:linear-gradient(#000 0%,#000 60%,transparent 94%);animation:hero-and-recorder-clouds-in 2.2s ease both}
 .cloud{position:absolute;animation:hero-and-recorder-drift linear infinite;will-change:transform}
 .cloud img{display:block}
@@ -130,7 +132,7 @@ h1{font-size:60px;line-height:.98;font-weight:400;letter-spacing:-1.8px;margin:5
 .mist{position:absolute;left:-10%;top:0;width:120%;height:150%;background:radial-gradient(66.7% 15% at 41.7% 35%,#ffffff47,#f4f8fd1f 50%,#f4f8fd00 100%),radial-gradient(66.7% 15% at 62.5% 56%,#ffffff38,#f4f8fd1a 50%,#f4f8fd00 100%);animation:hero-and-recorder-sway 44s ease-in-out infinite alternate}
 .ground{position:absolute;bottom:0;width:100%;height:28%;background:linear-gradient(#edf1f600,#edf1f6)}
 .grain{position:absolute;inset:0;opacity:.55;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.12'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E")}
-.demo{height:800px;padding:28px 20px 0;scroll-margin-top:76px;position:relative}
+.demo{height:820px;padding:48px 20px 0;scroll-margin-top:76px;position:relative;background:linear-gradient(180deg,#fbfaf7 0%,#edf1f6 16%,#edf1f6 100%)}
 .laptop{position:relative;max-width:1120px;margin:0 auto}
 .bezel{padding:17px 17px 18px;background:linear-gradient(#292c31,#101112);border:1px solid #45484c;border-radius:25px;position:relative;box-shadow:0 14px 35px #1b25372b}
 .screen{aspect-ratio:1084/678;position:relative;overflow:hidden;background:#111;border-radius:12px}

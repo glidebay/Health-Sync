@@ -69,7 +69,7 @@ const plans = [
         strong: false,
         badge: 'Pharmacy ERP',
         detail:
-          'Manage full medicine stock, FEFO batches, Low-Stock Shortbook, EcoGreen-style Purchase Orders, GRNs, and Expiry Returns.',
+          'Manage full medicine stock, FEFO batches, Low-Stock Shortbook, Purchase Orders, GRNs, and Expiry Returns.',
       },
       {
         label: 'Auto-Deduct Stock on Consultation',

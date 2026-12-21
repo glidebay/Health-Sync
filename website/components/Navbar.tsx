@@ -48,9 +48,6 @@ export function Navbar({ onOpenLegal }: NavbarProps) {
             <a href="#turnkey" className="hover:text-white transition">
               Turnkey Kit
             </a>
-            <a href="#download" className="hover:text-white transition">
-              Windows App
-            </a>
             <button
               type="button"
               onClick={() => onOpenLegal("privacy")}
@@ -69,11 +66,12 @@ export function Navbar({ onOpenLegal }: NavbarProps) {
               <span>9400033158</span>
             </a>
             <a
-              href="#download"
+              href="https://healthsync-amber.vercel.app"
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-lg shadow-blue-600/30 transition"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download</span>
+              <span>Open Portal</span>
             </a>
           </div>
         </nav>

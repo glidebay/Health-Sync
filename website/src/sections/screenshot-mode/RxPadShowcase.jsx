@@ -408,7 +408,7 @@ function Demo() {
               <div className="cal-printer-head">
                 <div className="cal-printer-slot">
                   <span className="cal-printer-led" />
-                  <b>HealthSync Windows Printer</b>
+                  <b>HealthSync Direct Printer</b>
                   <small>Direct Print · No Pop-ups · A4 Size</small>
                 </div>
                 <div className="cal-print-meta">
@@ -488,7 +488,7 @@ const features = [
   ['Print on your own paper.', 'Line everything up using a photo of your clinic pad, then hide the background so only ink prints onto your physical sheets.'],
   ['Place every detail by hand.', 'Drag the patient name, token, advice, medicines, and signature where you want them—or fine-tune them with arrow keys.'],
   ['Every prescription saved.', 'Each finished consultation saves a clean PDF copy straight into that patient’s visit record.'],
-  ['One-click instant print.', 'Preview the exact page layout and print directly from the HealthSync Windows app with no pop-up windows.'],
+  ['One-click instant print.', 'Preview the exact page layout and print directly from HealthSync with no pop-up windows.'],
 ];
 
 export default function RxPadShowcase() {

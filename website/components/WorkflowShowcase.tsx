@@ -51,7 +51,7 @@ const STAGES = [
       "Calibrated to print onto your clinic's pre-printed letterheads",
       "Automatic WhatsApp follow-up & next-visit reminders",
     ],
-    badge: "Silent Windows Print",
+    badge: "One-Click Rx Print",
   },
   {
     id: "pharmacy",
@@ -65,7 +65,7 @@ const STAGES = [
       "Partial delivery tracking & batch-level expiry alerts",
       "Share POs directly to distributors via WhatsApp or Print",
     ],
-    badge: "EcoGreen-Style Workflow",
+    badge: "5-Stage Pharmacy Workflow",
   },
 ];
 

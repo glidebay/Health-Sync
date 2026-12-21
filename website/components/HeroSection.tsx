@@ -71,8 +71,8 @@ export function HeroSection() {
             className="mt-6 text-base sm:text-xl text-slate-300 max-w-2xl mx-auto leading-relaxed"
           >
             WhatsApp appointment booking, live token queues, Doctor PIN-locked
-            consultation, silent thermal/Rx printing, and EcoGreen-grade FEFO
-            pharmacy &amp; Purchase Orders — pre-configured on Windows &amp; Web.
+            consultation, calibrated A4/thermal printing, and FEFO
+            pharmacy &amp; Purchase Orders — ready on the Web.
           </motion.p>
 
           <motion.div
@@ -82,11 +82,12 @@ export function HeroSection() {
             className="mt-9 flex flex-col sm:flex-row items-center justify-center gap-4"
           >
             <a
-              href="#download"
+              href="https://healthsync-amber.vercel.app"
+              target="_blank"
+              rel="noopener noreferrer"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-sm shadow-2xl shadow-blue-600/35 transition group"
             >
-              <Download className="w-4 h-4" />
-              <span>Download Windows App (.exe)</span>
+              <span>Open Web Portal</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
             </a>
             <a
@@ -139,7 +140,7 @@ export function HeroSection() {
                     </span>
                   </div>
                   <span className="text-[11px] px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-300 border border-blue-400/20">
-                    Windows Desktop + Cloud Sync
+                    Cloud Web Portal + Live Sync
                   </span>
                 </div>
 

@@ -8,7 +8,7 @@ const KIT_ITEMS = [
   {
     icon: Laptop,
     title: "Pre-Configured Clinic Laptop",
-    desc: "Delivered with HealthSync Windows App installed, clinic-locked startup, BitLocker disk encryption, and standard user hardening.",
+    desc: "Delivered with HealthSync pre-configured, clinic-locked startup, BitLocker disk encryption, and standard user hardening.",
   },
   {
     icon: Printer,
@@ -51,7 +51,7 @@ export function TurnkeyKitSection() {
             </p>
             <ul className="space-y-2.5 text-sm text-slate-200 pt-2">
               {[
-                "Works identically on Windows Desktop App & Web Browser",
+                "Works identically across modern desktop & tablet web browsers",
                 "Dedicated Customer Support & Onboarding: 9400033158",
                 "Automated cloud backups & instant multi-branch sync",
               ].map((line) => (

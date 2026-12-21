@@ -240,7 +240,7 @@ function StepPreview({
             <em className="st-ok">PDF Sync</em>
           </div>
           <div className="sc-inv-foot">
-            <span>Silent Windows Print · Auto Rx PDF Archived</span>
+            <span>One-Click Rx Print · Auto Rx PDF Archived</span>
           </div>
         </div>
       </div>

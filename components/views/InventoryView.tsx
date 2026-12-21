@@ -145,7 +145,7 @@ export function InventoryView({
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
   const [selectedSupplierForModal, setSelectedSupplierForModal] = useState<Supplier | null>(null);
 
-  // EcoGreen-style PO / Shortbook / GRN / Return state
+  // PO / Shortbook / GRN / Return state
   const [activeInventoryTab, setActiveInventoryTab] = useState<'directory' | 'shortbook' | 'purchase_orders'>('directory');
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [purchaseGrns, setPurchaseGrns] = useState<PurchaseGRN[]>([]);

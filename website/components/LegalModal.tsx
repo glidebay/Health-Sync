@@ -90,11 +90,10 @@ export function LegalModal({
                       clinic&apos;s data.
                     </li>
                     <li>
-                      <strong>Desktop &amp; Local Cache Privacy:</strong> The
-                      Windows application runs in a sandboxed container with
-                      DevTools disabled in production. Offline caching is limited
-                      strictly to static UI assets — patient and prescription data
-                      are never stored in unencrypted browser caches.
+                      <strong>Browser &amp; Local Cache Privacy:</strong> Offline
+                      caching is limited strictly to static UI assets — patient
+                      and prescription data are never stored in unencrypted
+                      browser caches.
                     </li>
                     <li>
                       <strong>Role &amp; PIN Access:</strong> Doctor queues and
@@ -113,8 +112,7 @@ export function LegalModal({
                     HealthSync Terms &amp; Conditions
                   </h3>
                   <p>
-                    By installing the HealthSync Windows Desktop Application or
-                    accessing the HealthSync web portal, you agree to the
+                    By accessing the HealthSync web portal, you agree to the
                     following terms:
                   </p>
                   <ul className="list-disc pl-5 space-y-2 [&_strong]:text-slate-900">

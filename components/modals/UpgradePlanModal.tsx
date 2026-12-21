@@ -29,7 +29,7 @@ export function UpgradePlanModal({
     requiredTier === 'advanced'
       ? [
           'Full Pharmacy Stock, FEFO Batches & Low-Stock Shortbook',
-          'EcoGreen-style Purchase Orders (PO), GRN & Expiry Returns',
+          'Purchase Orders (PO), GRN & Expiry Returns',
           'Up to 2 Clinic Branches, 5 Doctors & 3 Concurrent Devices per PIN',
           '1-Year Visit Logs & Prescription History',
         ]

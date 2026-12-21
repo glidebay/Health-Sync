@@ -3287,7 +3287,7 @@ export async function fetchMedicinesPaginated(params: {
 }
 
 // ============================================================================
-// PURCHASE ORDERS, GRN & PURCHASE RETURNS (EcoGreen-Style 5-Stage ERP)
+// PURCHASE ORDERS, GRN & PURCHASE RETURNS (5-Stage Pharmacy ERP)
 // ============================================================================
 
 function computeLineNumbers(orderedQty: number, ptr: number, discountPct: number, gstPct: number) {
