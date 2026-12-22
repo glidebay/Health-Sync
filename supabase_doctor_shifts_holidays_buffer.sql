@@ -123,8 +123,51 @@ DECLARE
   v_total_slots int := 0;
   v_available_count int := 0;
   v_has_custom_shift boolean := false;
+  v_loc_id text;
+  v_holidays_raw text;
+  v_holidays jsonb := '[]'::jsonb;
+  v_full_holiday_reason text;
 BEGIN
   v_day_of_week := EXTRACT(DOW FROM p_date);
+
+  -- Read doctor's branch & clinic_holidays JSON from app_config (handles both full-day & partial-day closures)
+  SELECT location_id::text INTO v_loc_id
+  FROM public.doctors
+  WHERE id = p_doctor_id
+  LIMIT 1;
+
+  SELECT value INTO v_holidays_raw
+  FROM public.app_config
+  WHERE (v_loc_id IS NOT NULL AND key = 'clinic_holidays::' || v_loc_id)
+     OR key = 'clinic_holidays'
+  ORDER BY CASE WHEN v_loc_id IS NOT NULL AND key = 'clinic_holidays::' || v_loc_id THEN 0 ELSE 1 END
+  LIMIT 1;
+
+  IF v_holidays_raw IS NOT NULL AND btrim(v_holidays_raw) <> '' THEN
+    BEGIN
+      v_holidays := v_holidays_raw::jsonb;
+      IF jsonb_typeof(v_holidays) <> 'array' THEN
+        v_holidays := '[]'::jsonb;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      v_holidays := '[]'::jsonb;
+    END;
+  END IF;
+
+  SELECT h->>'name' INTO v_full_holiday_reason
+  FROM jsonb_array_elements(v_holidays) AS h
+  WHERE h->>'date' = p_date::text
+    AND LOWER(COALESCE(h->>'type', '')) = 'full-day'
+  LIMIT 1;
+
+  IF FOUND THEN
+    RETURN jsonb_build_object(
+      'is_holiday', true,
+      'reason', COALESCE(NULLIF(v_full_holiday_reason, ''), 'Doctor is on Leave / Clinic Holiday'),
+      'slots', '[]'::jsonb,
+      'available_count', 0
+    );
+  END IF;
 
   SELECT * INTO v_override
   FROM public.daily_schedules
@@ -204,6 +247,16 @@ BEGIN
       v_shift_end_ts - make_interval(mins => v_slot_duration),
       make_interval(mins => v_slot_duration + v_buffer)
     ) AS gs
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements(v_holidays) AS h
+      WHERE h->>'date' = p_date::text
+        AND LOWER(COALESCE(h->>'type', '')) = 'partial-day'
+        AND NULLIF(btrim(COALESCE(h->>'startTime', '')), '') IS NOT NULL
+        AND NULLIF(btrim(COALESCE(h->>'endTime', '')), '') IS NOT NULL
+        AND (gs AT TIME ZONE 'Asia/Kolkata')::time >= (h->>'startTime')::time
+        AND (gs AT TIME ZONE 'Asia/Kolkata')::time < (h->>'endTime')::time
+    )
   ),
   evaluated AS (
     SELECT

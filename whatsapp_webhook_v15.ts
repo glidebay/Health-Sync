@@ -1007,7 +1007,8 @@ async function fetchDoctorOpenSlots(
   chosenDate: string,
   isToday: boolean,
   istInfo: { nowIST: Date },
-  appConfig: Record<string, string>
+  appConfig: Record<string, string>,
+  locationId?: string
 ): Promise<{
   slots: Array<{ time_str: string; scheduled_time: string; duration_mins: number }>;
   isHoliday: boolean;
@@ -1016,6 +1017,53 @@ async function fetchDoctorOpenSlots(
   let availableSlots: Array<{ time_str: string; scheduled_time: string; duration_mins: number }> = [];
   let isDoctorHoliday = false;
   let holidayReason = "";
+
+  // Parse clinic_holidays (full-day & partial-day closures) from appConfig
+  const parseTimeMins = (raw?: string | null): number | null => {
+    if (!raw) return null;
+    const s = String(raw).trim();
+    const m12 = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+    if (m12) {
+      let h = parseInt(m12[1], 10);
+      const m = parseInt(m12[2], 10);
+      const mer = m12[3].toUpperCase();
+      if (mer === "PM" && h < 12) h += 12;
+      if (mer === "AM" && h === 12) h = 0;
+      return h * 60 + m;
+    }
+    const m24 = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (m24) return parseInt(m24[1], 10) * 60 + parseInt(m24[2], 10);
+    return null;
+  };
+  let partialBlocks: Array<{ startMins: number; endMins: number }> = [];
+  try {
+    const rawH =
+      (locationId ? appConfig[`clinic_holidays::${locationId}`] : undefined) ||
+      appConfig.clinic_holidays;
+    const parsedH = rawH ? (typeof rawH === "string" ? JSON.parse(rawH) : rawH) : [];
+    if (Array.isArray(parsedH)) {
+      const todayH = parsedH.filter((h: any) => h && h.date === chosenDate);
+      const fullH = todayH.find((h: any) => String(h.type || "").toLowerCase() === "full-day");
+      if (fullH) {
+        return { slots: [], isHoliday: true, holidayReason: fullH.name || "Clinic Holiday" };
+      }
+      partialBlocks = todayH
+        .filter((h: any) => String(h.type || "").toLowerCase() === "partial-day" && h.startTime && h.endTime)
+        .map((h: any) => {
+          const s = parseTimeMins(h.startTime);
+          const e = parseTimeMins(h.endTime);
+          return s !== null && e !== null && e > s ? { startMins: s, endMins: e } : null;
+        })
+        .filter((b): b is { startMins: number; endMins: number } => b !== null);
+    }
+  } catch {
+    // ignore malformed clinic_holidays JSON
+  }
+  const isBlockedPartial = (timeLabel: string) => {
+    if (partialBlocks.length === 0) return false;
+    const m = parseTimeMins(timeLabel);
+    return m !== null && partialBlocks.some((b) => m >= b.startMins && m < b.endMins);
+  };
 
   try {
     const { data: rpcSlots, error: rpcErr } = await supabase.rpc("get_doctor_available_slots", {
@@ -1032,7 +1080,7 @@ async function fetchDoctorOpenSlots(
         const slotTime = new Date(s.scheduled_time);
         const slotIST = new Date(slotTime.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
         const isFuture = !isToday || slotIST.getTime() > nowIST.getTime();
-        if (!s.is_booked && isFuture) {
+        if (!s.is_booked && isFuture && !isBlockedPartial(s.time_str)) {
           availableSlots.push({
             time_str: s.time_str,
             scheduled_time: s.scheduled_time,
@@ -1131,7 +1179,7 @@ async function fetchDoctorOpenSlots(
 
         const slotIST = new Date(slotDate.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
         const isFuture = !isToday || slotIST.getTime() > nowIST.getTime();
-        if (isFuture && !bookedSet.has(timeLabel)) {
+        if (isFuture && !bookedSet.has(timeLabel) && !isBlockedPartial(timeLabel)) {
           availableSlots.push({
             time_str: timeLabel,
             scheduled_time: slotIso,
@@ -2027,8 +2075,8 @@ Deno.serve(async (req) => {
       const autoRespRaw =
         (locId
           ? appConfig[`whatsapp_booking_enabled::${locId}`] ??
-            appConfig[`enable_whatsapp_autoresponder::${locId}`] ??
-            appConfig[`enable_whatsapp_auto_responder::${locId}`]
+          appConfig[`enable_whatsapp_autoresponder::${locId}`] ??
+          appConfig[`enable_whatsapp_auto_responder::${locId}`]
           : undefined) ??
         appConfig.whatsapp_booking_enabled ??
         appConfig.enable_whatsapp_autoresponder ??
@@ -2122,14 +2170,14 @@ Deno.serve(async (req) => {
           "";
         const welcomeMsg = customWelcomeTpl.trim()
           ? renderTemplate(customWelcomeTpl, {
-              clinic_name: branch.clinic_name,
-              branch_name: branch.branch_name,
-              booking_link: branchBookingUrl,
-              link: branchBookingUrl,
-              url: branchBookingUrl,
-              phone: branch.branch_phone || "",
-              address: branch.address || "",
-            }).trim()
+            clinic_name: branch.clinic_name,
+            branch_name: branch.branch_name,
+            booking_link: branchBookingUrl,
+            link: branchBookingUrl,
+            url: branchBookingUrl,
+            phone: branch.branch_phone || "",
+            address: branch.address || "",
+          }).trim()
           : MSG.welcome(branch);
 
         const sendWelcome = async () => {
@@ -2271,19 +2319,19 @@ Deno.serve(async (req) => {
 
         const rawCurr = String(
           appConfig[`currency_symbol::${branch.location_id}`] ||
-            appConfig[`display_currency::${branch.location_id}`] ||
-            appConfig.currency_symbol ||
-            appConfig.display_currency ||
-            "₹"
+          appConfig[`display_currency::${branch.location_id}`] ||
+          appConfig.currency_symbol ||
+          appConfig.display_currency ||
+          "₹"
         ).trim();
         const currUpper = rawCurr.toUpperCase();
         const currencySymbol = currUpper.includes("USD") || rawCurr.includes("$")
           ? "$"
           : currUpper.includes("AED")
-          ? "AED "
-          : currUpper.includes("SAR")
-          ? "SAR "
-          : "₹";
+            ? "AED "
+            : currUpper.includes("SAR")
+              ? "SAR "
+              : "₹";
 
         const patientName = activeSession?.patient_name || metaProfileName;
         const patientAgeDisplay = activeSession?.patient_age ? `${activeSession.patient_age} yrs, ` : "";
@@ -2442,7 +2490,7 @@ Deno.serve(async (req) => {
               .select("full_name, specialization, phone")
               .eq("id", doctorId)
               .single(),
-          fetchDoctorOpenSlots(doctorId, chosenDate, isToday, istInfo, appConfig),
+          fetchDoctorOpenSlots(doctorId, chosenDate, isToday, istInfo, appConfig, branch.location_id),
         ]);
         const docData = docLookup.data;
         const { slots: availableSlots, isHoliday, holidayReason } = slotResult;
@@ -2786,7 +2834,8 @@ Deno.serve(async (req) => {
             chosenDate,
             isToday,
             getISTDate(0),
-            appConfig
+            appConfig,
+            branch.location_id
           );
 
           if (altSlots.length > 0) {

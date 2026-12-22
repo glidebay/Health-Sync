@@ -330,6 +330,16 @@ export function PatientSlotBookingPortal({
     setSubmitError(null);
 
     try {
+      // Load full-day & partial-day closures from app_config (always fresh across devices)
+      const { fetchHolidayClosuresForDate, isSlotTimeInPartialBlock } = await import('@/lib/scheduleHolidayService');
+      const closure = await fetchHolidayClosuresForDate(date, branchId);
+      if (closure.isFullDayHoliday) {
+        setAvailableSlots([]);
+        setSlotMeta({ isHoliday: true, availableCount: 0, bookedCount: 0 });
+        setSelectedSlot(null);
+        return;
+      }
+
       // 1. Try get_doctor_available_slots RPC
       const { data: slotRes, error: slotErr } = await supabase.rpc('get_doctor_available_slots', {
         p_doctor_id: doctorId,
@@ -337,19 +347,21 @@ export function PatientSlotBookingPortal({
       });
 
       if (!slotErr && slotRes && slotRes.slots) {
-        const slots: AvailableSlotItem[] = (slotRes.slots || []).map((s: any) => ({
-          scheduled_time: s.scheduled_time,
-          time_str: s.time_str,
-          duration_mins: s.duration_mins || 15,
-          is_available: s.is_available !== false && !s.is_booked && !s.is_past,
-          is_booked: Boolean(s.is_booked),
-          is_past: Boolean(s.is_past),
-        }));
+        const slots: AvailableSlotItem[] = (slotRes.slots || [])
+          .filter((s: any) => !isSlotTimeInPartialBlock(s.time_str, closure.partialBlocks))
+          .map((s: any) => ({
+            scheduled_time: s.scheduled_time,
+            time_str: s.time_str,
+            duration_mins: s.duration_mins || 15,
+            is_available: s.is_available !== false && !s.is_booked && !s.is_past,
+            is_booked: Boolean(s.is_booked),
+            is_past: Boolean(s.is_past),
+          }));
         setAvailableSlots(slots);
         setSlotMeta({
           dailyQuota: slotRes.daily_quota,
           bookedCount: slotRes.booked_count,
-          availableCount: slotRes.available_count,
+          availableCount: slots.filter((s) => s.is_available).length,
           isHoliday: slotRes.is_holiday,
         });
         setSelectedSlot(null);
@@ -365,14 +377,16 @@ export function PatientSlotBookingPortal({
         });
 
         if (!bErr && branchSlots && Array.isArray(branchSlots.slots)) {
-          const slots: AvailableSlotItem[] = branchSlots.slots.map((s: any) => ({
-            scheduled_time: s.scheduled_time,
-            time_str: s.time_str,
-            is_available: true,
-          }));
+          const slots: AvailableSlotItem[] = branchSlots.slots
+            .filter((s: any) => !isSlotTimeInPartialBlock(s.time_str, closure.partialBlocks))
+            .map((s: any) => ({
+              scheduled_time: s.scheduled_time,
+              time_str: s.time_str,
+              is_available: true,
+            }));
           setAvailableSlots(slots);
           setSlotMeta({
-            availableCount: branchSlots.total_open,
+            availableCount: slots.length,
           });
           setSelectedSlot(null);
           return;

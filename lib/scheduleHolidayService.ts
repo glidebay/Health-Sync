@@ -383,6 +383,115 @@ export async function fetchClinicHolidays(locationId?: string): Promise<ClinicHo
   return fallback;
 }
 
+export interface PartialDayBlock {
+  startMins: number;
+  endMins: number;
+  name: string;
+}
+
+function timeToMinutes24or12(raw?: string | null): number | null {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  const m12 = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+  if (m12) {
+    let h = parseInt(m12[1], 10);
+    const m = parseInt(m12[2], 10);
+    const mer = m12[3].toUpperCase();
+    if (mer === 'PM' && h < 12) h += 12;
+    if (mer === 'AM' && h === 12) h = 0;
+    return h * 60 + m;
+  }
+  const m24 = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (m24) {
+    return parseInt(m24[1], 10) * 60 + parseInt(m24[2], 10);
+  }
+  return null;
+}
+
+export function isSlotTimeInPartialBlock(
+  timeStr: string,
+  blocks: PartialDayBlock[]
+): boolean {
+  if (!blocks || blocks.length === 0) return false;
+  const slotMins = timeToMinutes24or12(timeStr);
+  if (slotMins === null) return false;
+  return blocks.some((b) => slotMins >= b.startMins && slotMins < b.endMins);
+}
+
+/**
+ * Fetches partial-day (and full-day) holiday closures for a specific branch & date
+ * directly from Supabase `app_config` (so patient portals on other devices always
+ * see the latest closures), falling back to localStorage if offline.
+ */
+export async function fetchHolidayClosuresForDate(
+  dateStr: string,
+  locationId?: string
+): Promise<{ isFullDayHoliday: boolean; reason: string; partialBlocks: PartialDayBlock[] }> {
+  const { storageKey, configKey } = getScopedKeys(
+    STORAGE_HOLIDAYS,
+    'clinic_holidays',
+    locationId
+  );
+
+  let holidays: ClinicHoliday[] = [];
+  let loadedFromDb = false;
+
+  try {
+    const keysToTry = configKey !== 'clinic_holidays' ? [configKey, 'clinic_holidays'] : ['clinic_holidays'];
+    const { data } = await supabase
+      .from('app_config')
+      .select('key, value')
+      .in('key', keysToTry);
+
+    if (Array.isArray(data) && data.length > 0) {
+      const preferred = data.find((r) => r.key === configKey) || data.find((r) => r.key === 'clinic_holidays');
+      if (preferred?.value) {
+        const parsed = typeof preferred.value === 'string' ? JSON.parse(preferred.value) : preferred.value;
+        if (Array.isArray(parsed)) {
+          holidays = parsed;
+          loadedFromDb = true;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('fetchHolidayClosuresForDate DB read error:', err);
+  }
+
+  if (!loadedFromDb && typeof window !== 'undefined') {
+    try {
+      const stored = localStorage.getItem(storageKey) || localStorage.getItem(STORAGE_HOLIDAYS);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) holidays = parsed;
+      }
+    } catch {
+      // ignore parse errors
+    }
+  }
+
+  const matching = holidays.filter((h) => h && h.date === dateStr);
+  const fullDay = matching.find((h) => h.type === 'full-day');
+  if (fullDay) {
+    return {
+      isFullDayHoliday: true,
+      reason: fullDay.name || 'Clinic Holiday',
+      partialBlocks: [],
+    };
+  }
+
+  const partialBlocks: PartialDayBlock[] = matching
+    .filter((h) => h.type === 'partial-day' && h.startTime && h.endTime)
+    .map((h) => {
+      const startMins = timeToMinutes24or12(h.startTime);
+      const endMins = timeToMinutes24or12(h.endTime);
+      if (startMins === null || endMins === null || endMins <= startMins) return null;
+      return { startMins, endMins, name: h.name || 'Closed' };
+    })
+    .filter((b): b is PartialDayBlock => b !== null);
+
+  return { isFullDayHoliday: false, reason: '', partialBlocks };
+}
+
 export async function saveClinicHolidays(
   holidays: ClinicHoliday[],
   locationId?: string,
