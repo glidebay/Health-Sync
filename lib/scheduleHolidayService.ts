@@ -344,26 +344,15 @@ export async function fetchClinicHolidays(locationId?: string): Promise<ClinicHo
     locationId
   );
 
+  // Always read fresh from Supabase first so holidays sync across every device/browser
   try {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(storageKey);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    }
-  } catch (e) {
-    console.warn('Error reading holidays from localStorage:', e);
-  }
-
-  try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('app_config')
       .select('value')
       .eq('key', configKey)
       .maybeSingle();
 
-    if (data?.value) {
+    if (!error && data?.value) {
       const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
       if (Array.isArray(parsed)) {
         if (typeof window !== 'undefined') {
@@ -376,11 +365,20 @@ export async function fetchClinicHolidays(locationId?: string): Promise<ClinicHo
     console.warn('Exception loading holidays from Supabase:', err);
   }
 
-  const fallback = effectiveLocationId ? [] : DEFAULT_HOLIDAYS;
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(storageKey, JSON.stringify(fallback));
+  // Offline / network fallback only
+  try {
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem(storageKey);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Error reading holidays from localStorage:', e);
   }
-  return fallback;
+
+  return effectiveLocationId ? [] : DEFAULT_HOLIDAYS;
 }
 
 export interface PartialDayBlock {
@@ -508,7 +506,7 @@ export async function saveClinicHolidays(
       localStorage.setItem(storageKey, JSON.stringify(holidays));
     }
 
-    await supabase.from('app_config').upsert(
+    const { error: upsertErr } = await supabase.from('app_config').upsert(
       {
         key: configKey,
         value: JSON.stringify(holidays),
@@ -516,6 +514,10 @@ export async function saveClinicHolidays(
       },
       { onConflict: 'key' }
     );
+    if (upsertErr) {
+      console.warn('saveClinicHolidays app_config upsert error:', upsertErr);
+      return { success: false, error: upsertErr.message || 'Failed to save holidays to database' };
+    }
 
     // Sync full-day holidays to daily_schedules for this branch's doctors
     try {
@@ -573,26 +575,15 @@ export async function fetchQuotaOverrides(locationId?: string): Promise<QuotaOve
     locationId
   );
 
+  // Always read fresh from Supabase first so overrides sync across every device/browser
   try {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(storageKey);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    }
-  } catch (e) {
-    console.warn('Error reading overrides from localStorage:', e);
-  }
-
-  try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('app_config')
       .select('value')
       .eq('key', configKey)
       .maybeSingle();
 
-    if (data?.value) {
+    if (!error && data?.value) {
       const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
       if (Array.isArray(parsed)) {
         if (typeof window !== 'undefined') {
@@ -605,11 +596,20 @@ export async function fetchQuotaOverrides(locationId?: string): Promise<QuotaOve
     console.warn('Exception loading overrides from Supabase:', err);
   }
 
-  const fallback = effectiveLocationId ? [] : DEFAULT_OVERRIDES;
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(storageKey, JSON.stringify(fallback));
+  // Offline / network fallback only
+  try {
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem(storageKey);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Error reading overrides from localStorage:', e);
   }
-  return fallback;
+
+  return effectiveLocationId ? [] : DEFAULT_OVERRIDES;
 }
 
 export async function saveQuotaOverrides(
