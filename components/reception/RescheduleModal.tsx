@@ -173,6 +173,15 @@ export function RescheduleModal({
     (async () => {
       setIsLoadingSlots(true);
       try {
+        const { fetchHolidayClosuresForDate, isSlotTimeInPartialBlock } = await import('@/lib/scheduleHolidayService');
+        const docLocId = doctorsList.find((d) => d.id === targetDocId)?.location_id || (patient as any)?.location_id || undefined;
+        const closure = await fetchHolidayClosuresForDate(targetDate, docLocId);
+        if (cancelled) return;
+        if (closure.isFullDayHoliday) {
+          setLiveAvailableSlots([]);
+          return;
+        }
+
         const { data, error } = await supabase.rpc('get_doctor_available_slots', {
           p_doctor_id: targetDocId,
           p_date: targetDate,
@@ -180,7 +189,13 @@ export function RescheduleModal({
         if (cancelled) return;
         if (!error && data && Array.isArray(data.slots)) {
           const openSlots = data.slots
-            .filter((s: any) => s.is_available !== false && !s.is_booked && !s.is_past)
+            .filter(
+              (s: any) =>
+                s.is_available !== false &&
+                !s.is_booked &&
+                !s.is_past &&
+                !isSlotTimeInPartialBlock(String(s.time_str || ''), closure.partialBlocks)
+            )
             .map((s: any) => ({
               time: String(s.time_str || ''),
               isAvailable: true,
@@ -191,7 +206,9 @@ export function RescheduleModal({
             setSelectedSlotTime(openSlots[0].time);
           }
         } else {
-          const fallback = buildFallbackSlots();
+          const fallback = buildFallbackSlots().filter(
+            (s) => !isSlotTimeInPartialBlock(s.time, closure.partialBlocks)
+          );
           setLiveAvailableSlots(fallback);
           if (fallback.length > 0 && !fallback.some((s) => s.time === selectedSlotTime)) {
             setSelectedSlotTime(fallback[0].time);
