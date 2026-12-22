@@ -819,7 +819,7 @@ export function AnalyticsView({
       setFetchError(null);
 
       try {
-        // 1. Primary: -call     11 datasets in one round-trip
+        // 1. Primary: -call      datasets in one round-trip
         const rpcData = await fetchFullAnalyticsDashboardDb({ clinicId, locationId });
         const hasSingleCallPayload = Boolean(rpcData && rpcData.success && Array.isArray(rpcData.appointments));
 
