@@ -55,7 +55,8 @@ const plans = [
     tagline: 'Active Clinics with In-House Pharmacy',
     specs: ['Up to 2 Branches', 'Up to 5 Doctors', '3 Devices / PIN'],
     action: 'Choose Advanced · 9400033158',
-    href: 'tel:+919400033158',
+    href: 'https://wa.me/919400033158?text=Hi%20HealthSync%20team%2C%20I%20would%20like%20to%20choose%20the%20Advanced%20Plan%20for%20our%20clinic.',
+    external: true,
     features: [
       {
         label: 'Everything in ',
@@ -100,7 +101,8 @@ const plans = [
     tagline: 'Polyclinics, Chains & High-Volume Practices',
     specs: ['Unlimited Branches', 'Unlimited Doctors', 'Unlimited Devices'],
     action: 'Upgrade to Pro · 9400033158',
-    href: 'tel:+919400033158',
+    href: 'https://wa.me/919400033158?text=Hi%20HealthSync%20team%2C%20I%20would%20like%20to%20upgrade%20to%20the%20Pro%20Plan%20for%20our%20clinic.',
+    external: true,
     featured: true,
     features: [
       {
